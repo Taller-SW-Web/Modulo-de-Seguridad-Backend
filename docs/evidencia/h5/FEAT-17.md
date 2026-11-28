@@ -96,7 +96,8 @@ se hizo el 28-nov (sección siguiente).
 
 Ejecutó David, con el secreto del cliente técnico `modulo-prueba-h5` y una cuenta CLIENTE de carga de
 Valery sin MFA (no las cuentas A ni B de Marketplace). Ventana: 28-nov-2026, de 00:17:02 a 00:17:06
-(America/Lima). Escenarios `token,introspeccion` con 1 y luego 5 concurrentes. El scope temporal
+(America/Lima). Escenarios `token,introspeccion` con 1 y luego 5 concurrentes. Versión desplegada (SHA):
+**no confirmada** para esta medición. El scope temporal
 `tokens:introspeccion` se concedió para la ronda y se revocó al terminar.
 
 **Resultado:** 36 muestras, todas 200, 0 errores; el cierre de sesión respondió 204. La introspección
@@ -118,11 +119,12 @@ mismo valor (el máximo): son resultados de una ronda corta, no una medición es
 |---|---|---|---|---|---|
 | Login | < 800 ms | 1666 ms (p50 581) · **No cumple**, por un valor aislado | 5661 ms · **No cumple** | **Tramo interrumpido**: p95 8348 ms con 54 errores en 56 peticiones; mezcla éxitos y fallos, no califica la latencia del login exitoso | _(pendiente)_ |
 | Refresh | < 300 ms | 239 ms · **Cumple** | 1408 ms · **No cumple** | **Tramo interrumpido**: 2 muestras, ambas 502 | _(pendiente)_ |
-| Introspección | < 200 ms | 471 ms (p50 375; 3 muestras) · **No cumple** | 432 ms (p50 350) · **No cumple** | — | _(pendiente)_ |
+| Introspección | < 200 ms | 471 ms (p50 375; 3 muestras) · p95 observado por encima de 200 ms | 432 ms (p50 350) · p95 observado por encima de 200 ms | — | _(pendiente)_ |
 | Token de servicio | sin umbral | 245 ms (p50 227; 3 muestras) | 387 ms (p50 276) | — | _(pendiente)_ |
 
 Los umbrales están definidos para 50 concurrentes: **pendiente de medir con 50**. Con 5 concurrentes
-los p95 de login, refresh e introspección ya superan los valores objetivo; se declara.
+los p95 de login y refresh ya superan los valores objetivo; se declara. En introspección, el p95 observado
+queda por encima de 200 ms con 1 y 5 concurrentes; el criterio formal se evalúa a 50.
 
 ## Causas probables
 
@@ -141,10 +143,8 @@ los p95 de login, refresh e introspección ya superan los valores objetivo; se d
    (sin confirmar).** Con 10 concurrentes desde una misma conexión llegaron 502/503 y luego un 429, y después
    se observó la verificación anti-bots. Si se confirma, no se podría medir el despliegue actual con 25 o 50
    concurrentes desde un solo origen sin ajustar ese límite.
-5. **Introspección por encima del umbral incluso sin concurrencia.** Con 1 concurrente su p95 (471 ms)
-   ya supera los 200 ms, y con 5 no empeora (432 ms). Eso apunta a un costo base de cada petición (red
-   del generador, borde de Render, consulta a la base) más que a contención de CPU; con 3 y 15 muestras no
-   se puede separar. No usa Argon2.
+5. **Introspección: p95 observado por encima de 200 ms con 1 y 5 concurrentes.** Con 3 y 15 muestras no se
+   puede atribuir la diferencia a la red, la base o la CPU.
 
 Por verificar con las métricas de Render: uso de CPU y memoria del servicio a las 22:01 del 23-nov, para
 saber si los 502/503 vinieron del backend saturado o del borde.
