@@ -1,10 +1,12 @@
 """Comprueba la pasarela de API Management y escribe la tabla de evidencia (FEAT-19).
 
-Hace tres comprobaciones y nunca imprime la clave de suscripción:
+Hace cuatro comprobaciones y nunca imprime la clave de suscripción:
 
 1. Equivalencia: las rutas públicas responden igual por la pasarela que directo.
 2. Acceso: sin clave de suscripción, la pasarela rechaza la petición.
-3. Límite: una ráfaga por encima de 30 peticiones por minuto recibe 429.
+3. CORS: la petición previa del navegador desde la SPA de G7 se acepta sin clave,
+   y la de un origen no acordado no recibe permiso.
+4. Límite: una ráfaga por encima de 300 peticiones por minuto recibe 429.
 
 Variables de entorno:
     G7_PASARELA_URL    URL de la API en la pasarela, sin barra final (obligatoria)
@@ -12,9 +14,9 @@ Variables de entorno:
     G7_DIRECTA_URL     por defecto https://g7-auth-service.onrender.com/api/v1
 
 Uso:
-    python infra/api-management/probar_pasarela.py [--rafaga 40]
+    python infra/api-management/probar_pasarela.py [--rafaga 320] [--limite 300]
 
-Solo usa la biblioteca estándar. Devuelve 0 si las tres comprobaciones pasan.
+Solo usa la biblioteca estándar. Devuelve 0 si las cuatro comprobaciones pasan.
 """
 import argparse
 import json
@@ -23,10 +25,13 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 CABECERA_CLAVE = 'Ocp-Apim-Subscription-Key'
 UUID_INEXISTENTE = '00000000-0000-4000-8000-000000000000'
+ORIGEN_ACORDADO = 'https://g7-seguridad-spa.onrender.com'
+ORIGEN_AJENO = 'https://origen-no-acordado.example'
 
 # (método, ruta, estado esperado). Ninguna necesita credenciales de G7.
 RUTAS_EQUIVALENCIA = [
@@ -79,25 +84,42 @@ def acceso(pasarela):
     return estado, estado == 401
 
 
-def limite(pasarela, clave, rafaga):
-    """Espera una ventana limpia y envía la ráfaga seguida."""
+def previa(pasarela, origen):
+    """Petición previa de CORS, como la envía el navegador: sin clave de suscripción."""
+    estado, cabeceras, _ = pedir('OPTIONS', pasarela + '/auth/login', {
+        'Origin': origen,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,ocp-apim-subscription-key',
+    })
+    permitido = {k.lower(): v for k, v in cabeceras.items()}.get('access-control-allow-origin')
+    return estado, permitido
+
+
+def cors(pasarela):
+    estado_a, permitido_a = previa(pasarela, ORIGEN_ACORDADO)
+    estado_b, permitido_b = previa(pasarela, ORIGEN_AJENO)
+    correcto = permitido_a == ORIGEN_ACORDADO and permitido_b not in (ORIGEN_AJENO, '*')
+    return (estado_a, permitido_a), (estado_b, permitido_b), correcto
+
+
+def limite(pasarela, clave, rafaga, maximo):
+    """Espera una ventana limpia y envía la ráfaga en paralelo, para que quepa en un minuto."""
     time.sleep(61)
-    estados, reintento = [], None
-    for _ in range(rafaga):
-        estado, cabeceras, _ = pedir('GET', pasarela + '/auth/.well-known/openid-configuration',
-                                     {CABECERA_CLAVE: clave})
-        estados.append(estado)
-        if estado == 429 and reintento is None:
-            reintento = cabeceras.get('Retry-After')
+    url = pasarela + '/auth/.well-known/openid-configuration'
+    with ThreadPoolExecutor(max_workers=20) as hilos:
+        respuestas = list(hilos.map(lambda _: pedir('GET', url, {CABECERA_CLAVE: clave}), range(rafaga)))
+    estados = [estado for estado, _, _ in respuestas]
+    reintento = next((cab.get('Retry-After') for estado, cab, _ in respuestas if estado == 429), None)
     aceptadas, rechazadas = estados.count(200), estados.count(429)
     primera = estados.index(429) + 1 if 429 in estados else None
-    correcto = rechazadas > 0 and aceptadas <= 30 and aceptadas + rechazadas == rafaga
+    correcto = rechazadas > 0 and aceptadas <= maximo and aceptadas + rechazadas == rafaga
     return aceptadas, rechazadas, primera, reintento, correcto
 
 
 def main():
     analizador = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    analizador.add_argument('--rafaga', type=int, default=40, help='peticiones de la prueba de límite')
+    analizador.add_argument('--rafaga', type=int, default=320, help='peticiones de la prueba de límite')
+    analizador.add_argument('--limite', type=int, default=300, help='peticiones por minuto de la política')
     opciones = analizador.parse_args()
     pasarela = os.environ.get('G7_PASARELA_URL', '').rstrip('/')
     clave = os.environ.get('G7_PASARELA_CLAVE', '')
@@ -111,7 +133,9 @@ def main():
 
     filas, igual = equivalencia(directa, pasarela, clave)
     estado_sin_clave, protegido = acceso(pasarela)
-    aceptadas, rechazadas, primera, reintento, limitado = limite(pasarela, clave, opciones.rafaga)
+    acordado, ajeno, cors_correcto = cors(pasarela)
+    aceptadas, rechazadas, primera, reintento, limitado = limite(pasarela, clave, opciones.rafaga,
+                                                                 opciones.limite)
 
     print(f'Fecha (UTC): {datetime.now(timezone.utc):%Y-%m-%d %H:%M}')
     print(f'Directa: {directa}')
@@ -124,10 +148,12 @@ def main():
     print('| Comprobación | Resultado |')
     print('|---|---|')
     print(f'| Sin clave de suscripción | {estado_sin_clave} ({"rechazada" if protegido else "NO RECHAZADA"}) |')
+    print(f'| CORS desde la SPA de G7, sin clave | {acordado[0]}, permite `{acordado[1]}` |')
+    print(f'| CORS desde un origen no acordado | {ajeno[0]}, permite `{ajeno[1]}` |')
     print(f'| Ráfaga de {opciones.rafaga} peticiones | {aceptadas} con 200 y {rechazadas} con 429 |')
     print(f'| Primera petición rechazada | {primera if primera else "ninguna"} |')
     print(f'| `Retry-After` del primer 429 | {reintento if reintento else "sin cabecera"} |')
-    return 0 if igual and protegido and limitado else 1
+    return 0 if igual and protegido and cors_correcto and limitado else 1
 
 
 if __name__ == '__main__':
