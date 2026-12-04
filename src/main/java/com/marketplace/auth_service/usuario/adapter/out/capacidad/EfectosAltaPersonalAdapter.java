@@ -64,6 +64,14 @@ public final class EfectosAltaPersonalAdapter implements EfectosAltaPersonalPort
     }
 
     @Override
+    public void auditarReemision(UUID usuarioId, ActorUsuario actor, ContextoPeticion contexto, Instant ahora) {
+        // Crítica, como el alta: si el registro falla, no sale el enlace nuevo ni se invalida el anterior.
+        auditoria.registrarCritica(new RegistroSeguro(UUID.randomUUID(), "USUARIO_CREADO", "EXITO", "USUARIO",
+                actor.sub().toString(), usuarioId, ahora, contexto.ip(), contexto.agente(),
+                Map.of("via", "ALTA_ADMINISTRATIVA", "reemision", "true")));
+    }
+
+    @Override
     public void auditarRechazo(String motivo, ActorUsuario actor, ContextoPeticion contexto, Instant ahora) {
         // Sin objetivo: el registro no identifica la cuenta que ya tenía ese correo.
         auditoria.registrarNoCriticaTrasCommit(new RegistroSeguro(UUID.randomUUID(), "USUARIO_CREADO", "FALLO",

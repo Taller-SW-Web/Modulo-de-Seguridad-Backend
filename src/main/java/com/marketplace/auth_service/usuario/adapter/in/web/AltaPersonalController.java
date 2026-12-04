@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code PENDIENTE_VERIFICACION}; 400 {@code VALIDACION} por campo, también si llega un campo que el
  * esquema estricto no admite (contraseña, varios roles); 403 {@code SCOPE_INSUFICIENTE} antes de mirar el
  * cuerpo; 409 {@code CORREO_NO_DISPONIBLE}; 503 {@code NO_DISPONIBLE} si no se pudo encolar el enlace.
+ * Si el correo es de una cuenta de personal pendiente y sin términos aceptados, reemite su enlace de
+ * activación y responde 201 con esa misma cuenta (H6-EVA-01, decisión del PO del 28-nov).
  */
 @RestController
 public class AltaPersonalController {
@@ -69,9 +72,9 @@ public class AltaPersonalController {
         var solicitud = new SolicitudAltaPersonal((String) leido.get("correo"), (String) leido.get("nombres"),
                 (String) leido.get("apellidos"), rol == null ? null : Rol.valueOf(rol));
         return switch (alta.crear(actor, solicitud, contexto)) {
-            case ResultadoAltaPersonal.Creada creada -> ResponseEntity
-                    .created(URI.create("/api/v1/usuarios/" + creada.id()))
-                    .body(UsuariosWebMapper.aRespuesta(consulta.obtener(actor, creada.id().toString())));
+            case ResultadoAltaPersonal.Creada creada -> creada(actor, creada.id());
+            // H6-EVA-01: el contrato v2 solo define 201; la reemisión devuelve la misma cuenta, aún pendiente.
+            case ResultadoAltaPersonal.Reemitida reemitida -> creada(actor, reemitida.id());
             case ResultadoAltaPersonal.Rechazo.SIN_PERMISO -> sinPermiso();
             case ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE -> Problemas.respuesta(HttpStatus.CONFLICT,
                     "CORREO_NO_DISPONIBLE", "No se pudo usar ese correo", null);
@@ -84,6 +87,11 @@ public class AltaPersonalController {
         log.warn("Alta administrativa rechazada con 503: no se pudo encolar el enlace de activación", e);
         return Problemas.respuesta(HttpStatus.SERVICE_UNAVAILABLE, "NO_DISPONIBLE", "Servicio no disponible",
                 "No pudimos crear la cuenta. Inténtalo de nuevo en unos minutos.");
+    }
+
+    private ResponseEntity<?> creada(ActorUsuario actor, UUID id) {
+        return ResponseEntity.created(URI.create("/api/v1/usuarios/" + id))
+                .body(UsuariosWebMapper.aRespuesta(consulta.obtener(actor, id.toString())));
     }
 
     private static ResponseEntity<ProblemDetail> sinPermiso() {
