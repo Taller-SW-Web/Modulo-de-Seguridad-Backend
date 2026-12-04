@@ -4,10 +4,12 @@ import com.marketplace.auth_service.usuario.adapter.out.persistence.entity.Usuar
 import com.marketplace.auth_service.usuario.adapter.out.persistence.repository.UsuarioJpaRepository;
 import com.marketplace.auth_service.usuario.application.port.out.CuentasPersonalPort;
 import com.marketplace.auth_service.usuario.domain.model.CanalOrigen;
+import com.marketplace.auth_service.usuario.domain.model.CuentaPendiente;
 import com.marketplace.auth_service.usuario.domain.model.CuentaPersonalNueva;
 import com.marketplace.auth_service.usuario.domain.model.EstadoCuenta;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Propagation;
@@ -52,6 +54,18 @@ public class CuentasPersonalJpaAdapter implements CuentasPersonalPort {
             return false;
         }
         return true;
+    }
+
+    @Override
+    public Optional<CuentaPendiente> bloquearReemitible(String correoNormalizado) {
+        // Se bloquea antes de mirar el estado: una activación que gane el bloqueo deja la cuenta ACTIVO y
+        // aquí ya no se reemite. Las cuentas que no cumplen quedan bloqueadas hasta el fin de la transacción,
+        // como cualquier alta que choca con un correo existente.
+        return usuarios.lockByCorreo(correoNormalizado)
+                .filter(cuenta -> cuenta.getEstado() == EstadoCuenta.PENDIENTE_VERIFICACION)
+                .filter(cuenta -> !cuenta.isAceptaTerminos())
+                .map(cuenta -> new CuentaPendiente(cuenta.getId(), cuenta.getCorreo(), cuenta.getNombres(),
+                        cuenta.getCanalOrigen()));
     }
 
     @Override

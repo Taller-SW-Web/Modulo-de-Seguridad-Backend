@@ -15,4 +15,8 @@ public interface UsuarioJpaRepository extends JpaRepository<UsuarioJpaEntity, UU
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM UsuarioJpaEntity u WHERE u.id = :id")
     Optional<UsuarioJpaEntity> lockById(@Param("id") UUID id);
+    /** Busca y bloquea en una sola consulta, para leer el estado ya bloqueado (H6-EVA-01). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM UsuarioJpaEntity u WHERE u.correo = :correo")
+    Optional<UsuarioJpaEntity> lockByCorreo(@Param("correo") String correo);
 }

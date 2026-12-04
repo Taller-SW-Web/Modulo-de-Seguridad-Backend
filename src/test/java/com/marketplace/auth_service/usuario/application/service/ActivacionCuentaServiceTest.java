@@ -47,6 +47,8 @@ class ActivacionCuentaServiceTest {
 
     private final CuentasPersonalPort cuentas = new CuentasPersonalPort() {
         @Override public boolean crear(CuentaPersonalNueva cuenta) { throw new AssertionError(); }
+        @Override public Optional<com.marketplace.auth_service.usuario.domain.model.CuentaPendiente> bloquearReemitible(
+                String correoNormalizado) { throw new AssertionError(); }
         @Override public boolean bloquearSinActivar(UUID usuarioId) { pasos.add("bloquear"); return sinActivar; }
         @Override public void activar(UUID usuarioId, String versionTerminos, Instant ahora) {
             pasos.add("activar:" + versionTerminos);
