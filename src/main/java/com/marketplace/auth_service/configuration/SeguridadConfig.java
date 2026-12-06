@@ -1,12 +1,16 @@
 package com.marketplace.auth_service.configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.marketplace.auth_service.autorizacion.application.port.in.AutorizacionPort;
+import com.marketplace.auth_service.autorizacion.domain.exception.AccesoDenegadoException;
 import com.marketplace.auth_service.identidad.adapter.in.security.AccesoAuthenticationManager;
+import com.marketplace.auth_service.identidad.adapter.in.security.ActorAutenticado;
 import com.marketplace.auth_service.identidad.adapter.in.security.IntegracionAuthenticationManager;
 import com.marketplace.auth_service.identidad.adapter.in.security.ReglasIntegracion;
 import com.marketplace.auth_service.identidad.adapter.in.security.RespuestasAcceso;
 import com.marketplace.auth_service.identidad.application.port.in.FirmaPort;
 import com.marketplace.auth_service.identidad.application.port.out.AuditoriaAccesoPort;
+import com.marketplace.auth_service.shared.domain.Permiso;
 import com.marketplace.auth_service.shared.domain.ScopeServicio;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
@@ -15,12 +19,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 import java.time.Clock;
 import java.util.Set;
@@ -98,6 +105,7 @@ public class SeguridadConfig {
     @Bean
     SecurityFilterChain cadenaSeguridad(HttpSecurity http, FirmaPort firmaPort, ObjectMapper json,
                                         ObjectProvider<AuditoriaAccesoPort> auditoria,
+                                        ObjectProvider<AutorizacionPort> autorizacion,
                                         ObjectProvider<Clock> reloj) throws Exception {
         AuthenticationManager accesos = new AccesoAuthenticationManager(firmaPort);
         AuthenticationManager integracion = new IntegracionAuthenticationManager(firmaPort);
@@ -122,6 +130,7 @@ public class SeguridadConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/password/politica").permitAll()
                         .requestMatchers(HttpMethod.GET, SALUD).permitAll()
                         .requestMatchers(HttpMethod.POST, TOKEN_SERVICIO).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auditoria").access(puedeConsultarAuditoria(autorizacion))
                         .requestMatchers(HttpMethod.POST, INTROSPECCION)
                             .access(ReglasIntegracion.soloServicio(ScopeServicio.TOKENS_INTROSPECCION))
                         .requestMatchers(HttpMethod.GET, ROLES, PERMISOS)
@@ -142,6 +151,25 @@ public class SeguridadConfig {
                         .authenticationEntryPoint(respuestas)
                         .accessDeniedHandler(respuestas));
         return http.build();
+    }
+
+    private static AuthorizationManager<RequestAuthorizationContext> puedeConsultarAuditoria(
+            ObjectProvider<AutorizacionPort> proveedor) {
+        return (autenticacion, peticion) -> {
+            if (!(autenticacion.get() instanceof ActorAutenticado actor) || !actor.isAuthenticated()) {
+                return new AuthorizationDecision(false);
+            }
+            AutorizacionPort autorizacion = proveedor.getIfAvailable();
+            if (autorizacion == null) {
+                return new AuthorizationDecision(false);
+            }
+            try {
+                autorizacion.exigirPermiso(actor.getPrincipal(), Permiso.AUDITORIA_VER);
+                return new AuthorizationDecision(true);
+            } catch (AccesoDenegadoException e) {
+                return new AuthorizationDecision(false);
+            }
+        };
     }
 
     /**
