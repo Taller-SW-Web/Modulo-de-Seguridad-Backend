@@ -277,8 +277,10 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Taller-SW-Web/G7-Modulo-de-Seguridad-Frontend
-          # develop con FEAT-16 (acceso cifrado) y el filtro corregido del E2E del guard de administración (frontend #25).
-          ref: f434c0f83ab11b1851e1ed8dbc04b635e5ae9248
+          # H6-JLL-01: specs del candidato — enlace vencido (410) y permisos diferenciados
+          # de Auditoría (frontend #34). Parte de develop con FEAT-16 (acceso cifrado) y el
+          # filtro corregido del E2E del guard de administración (frontend #25).
+          ref: 3e88552427347d4c3a19bfce363355ac8f6a475e
           path: frontend
           persist-credentials: false
       - uses: actions/setup-java@v4
