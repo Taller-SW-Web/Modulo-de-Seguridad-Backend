@@ -106,6 +106,25 @@
             }
           }
         ]
+      },
+      "post": {
+        "operationId": "agregarDireccion",
+        "summary": "Registra una dirección de entrega",
+        "responses": {
+          "200": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/roles": {

@@ -38,6 +38,8 @@ RUTAS_PUBLICADAS = [
     ('/auth/registro', 'post'),
     ('/password/recuperar', 'post'),
     ('/password/restablecer', 'post'),
+    # Alta de dirección del checkout de G1, con el Bearer del cliente (6-dic).
+    ('/usuarios/{id}/direcciones', 'post'),
 ]
 
 URL_BACKEND = 'https://g7-auth-service.onrender.com/api/v1'
