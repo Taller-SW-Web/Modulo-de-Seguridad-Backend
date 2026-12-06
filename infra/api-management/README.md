@@ -28,7 +28,7 @@ apaga**: es el respaldo si la pasarela falla. Ver «Módulos por la pasarela».
 |---|---|
 | `main.bicep` | Crea la instancia, importa la API, aplica la política y crea una suscripción por módulo y una de demostración |
 | `politica-api.xml` | Clave de suscripción obligatoria, CORS para la SPA de G7 y límite de 300 peticiones por minuto por suscripción |
-| `openapi-apim.json` | Las 15 operaciones que se publican, en OpenAPI 3.0. **Generado**: no se edita a mano |
+| `openapi-apim.json` | Las 19 operaciones que se publican (integración, sesión, y registro y recuperación de clientes de G1), en OpenAPI 3.0. **Generado**: no se edita a mano |
 | `generar_openapi_apim.py` | Regenera el archivo anterior desde el contrato del repo de documentación |
 | `probar_pasarela.py` | Comprueba equivalencia, acceso, CORS y límite, y escribe la tabla de evidencia |
 
@@ -132,8 +132,8 @@ pasarela pasa de demostración a entrada recomendada, sin quitar la directa.
 
 Nada más: rutas, cuerpos, tokens, scopes y el `iss` de los tokens son los
 mismos. Si validan tokens con JWKS, también leen el JWKS por la pasarela (o
-directo; las claves son las mismas). La pasarela publica solo las 15
-operaciones de integración y sesión (`openapi-apim.json`); las de
+directo; las claves son las mismas). La pasarela publica solo las 19
+operaciones de integración, sesión, y registro y recuperación de clientes (`openapi-apim.json`); las de
 administración siguen solo en la URL directa.
 
 ### Reglas

@@ -33,6 +33,11 @@ RUTAS_PUBLICADAS = [
     ('/auth/refresh', 'post'),
     ('/auth/logout', 'post'),
     ('/auth/me', 'get'),
+    # Registro y recuperación de clientes que G1 hace desde su BFF (6-dic, Leonidas/David).
+    ('/password/politica', 'get'),
+    ('/auth/registro', 'post'),
+    ('/password/recuperar', 'post'),
+    ('/password/restablecer', 'post'),
 ]
 
 URL_BACKEND = 'https://g7-auth-service.onrender.com/api/v1'
