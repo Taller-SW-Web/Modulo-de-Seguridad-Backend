@@ -58,12 +58,24 @@ public final class AltaPersonalService implements AltaPersonalPort {
             resultado = efectos.enTransaccion(() -> {
                 // Reautoriza dentro de la transacción: el permiso pudo retirarse después de autorizar().
                 if (!efectos.puedeCrear(actor.sub())) return ResultadoAltaPersonal.Rechazo.SIN_PERMISO;
+                // H6-EVA-01: una cuenta de personal que nadie activó recibe un enlace nuevo con sus mismos datos.
+                // No se cambian nombres ni rol: el alta no sirve para modificar una cuenta existente.
+                // Un cliente registrado en tienda (RF-03.6) también nace sin términos, pero no es de personal: 409.
+                var reemitible = cuentas.bloquearReemitible(cuenta.correo())
+                        .filter(pendiente -> !efectos.esSoloCliente(pendiente.id()));
+                if (reemitible.isPresent()) {
+                    var existente = reemitible.get();
+                    efectos.auditarReemision(existente.id(), actor, contexto, ahora);
+                    // Emitir el token nuevo invalida el anterior (TokensUnUsoPort, en la misma transacción).
+                    correoActivacion.enviar(existente.id(), existente.correo(), existente.nombres());
+                    return new ResultadoAltaPersonal.Reemitida(existente.id());
+                }
                 if (!cuentas.crear(cuenta)) return ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE;
                 if (cuenta.rol() != null) efectos.asignarRolInicial(cuenta.id(), cuenta.rol());
                 efectos.auditarCreacion(cuenta.id(), cuenta.rol(), actor, contexto, ahora);
                 correoActivacion.enviar(cuenta.id(), cuenta.correo(), cuenta.nombres());
                 return new ResultadoAltaPersonal.Creada(cuenta.id());
-            }, r -> r instanceof ResultadoAltaPersonal.Creada);
+            }, r -> r instanceof ResultadoAltaPersonal.Creada || r instanceof ResultadoAltaPersonal.Reemitida);
         } catch (VerificacionNoDisponibleException noDisponible) {
             // La excepción revirtió el alta: no queda una cuenta que nunca recibirá su enlace.
             efectos.auditarRechazo("NO_DISPONIBLE", actor, contexto, ahora);
@@ -74,6 +86,7 @@ public final class AltaPersonalService implements AltaPersonalPort {
             case ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE ->
                     efectos.auditarRechazo("CORREO_NO_DISPONIBLE", actor, contexto, ahora);
             case ResultadoAltaPersonal.Creada creada -> { }
+            case ResultadoAltaPersonal.Reemitida reemitida -> { }
         }
         return resultado;
     }

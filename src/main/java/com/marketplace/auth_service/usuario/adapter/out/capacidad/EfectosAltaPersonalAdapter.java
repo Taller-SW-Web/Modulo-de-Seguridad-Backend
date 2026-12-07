@@ -11,6 +11,7 @@ import com.marketplace.auth_service.shared.domain.Rol;
 import com.marketplace.auth_service.usuario.application.port.out.EfectosAltaPersonalPort;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -52,6 +53,11 @@ public final class EfectosAltaPersonalAdapter implements EfectosAltaPersonalPort
     }
 
     @Override
+    public boolean esSoloCliente(UUID usuarioId) {
+        return autorizacion.resolver(usuarioId).roles().equals(Set.of(Rol.CLIENTE));
+    }
+
+    @Override
     public void asignarRolInicial(UUID usuarioId, Rol rol) {
         roles.asignar(usuarioId, rol);
     }
@@ -61,6 +67,14 @@ public final class EfectosAltaPersonalAdapter implements EfectosAltaPersonalPort
         auditoria.registrarCritica(new RegistroSeguro(UUID.randomUUID(), "USUARIO_CREADO", "EXITO", "USUARIO",
                 actor.sub().toString(), usuarioId, ahora, contexto.ip(), contexto.agente(),
                 Map.of("via", "ALTA_ADMINISTRATIVA", "rol", rol == null ? "SIN_ROL" : rol.name())));
+    }
+
+    @Override
+    public void auditarReemision(UUID usuarioId, ActorUsuario actor, ContextoPeticion contexto, Instant ahora) {
+        // Crítica, como el alta: si el registro falla, no sale el enlace nuevo ni se invalida el anterior.
+        auditoria.registrarCritica(new RegistroSeguro(UUID.randomUUID(), "USUARIO_CREADO", "EXITO", "USUARIO",
+                actor.sub().toString(), usuarioId, ahora, contexto.ip(), contexto.agente(),
+                Map.of("via", "ALTA_ADMINISTRATIVA", "reemision", "true")));
     }
 
     @Override
