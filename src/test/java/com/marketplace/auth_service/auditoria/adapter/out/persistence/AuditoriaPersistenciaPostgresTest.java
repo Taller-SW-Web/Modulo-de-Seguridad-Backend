@@ -1,5 +1,6 @@
 package com.marketplace.auth_service.auditoria.adapter.out.persistence;
 
+import com.marketplace.auth_service.auditoria.application.dto.FiltrosAuditoria;
 import com.marketplace.auth_service.auditoria.domain.model.AccionAuditable;
 import com.marketplace.auth_service.auditoria.domain.model.ActorTipo;
 import com.marketplace.auth_service.auditoria.domain.model.RegistroAuditoria;
@@ -7,6 +8,7 @@ import com.marketplace.auth_service.auditoria.domain.model.Resultado;
 import com.marketplace.auth_service.autorizacion.adapter.out.persistence.RequierePostgres;
 import java.sql.DriverManager;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -132,5 +134,34 @@ class AuditoriaPersistenciaPostgresTest {
     void updateDirectoLoRechazaElTrigger() {
         assertThatThrownBy(() -> jdbc.execute("UPDATE auditoria_seguridad SET accion = 'SESION_FALLIDA'"))
                 .hasMessageContaining("solo anexado");
+    }
+
+    @Test
+    void consultaCombinaFiltrosYConservaElTotalYElOrdenEntrePaginas() {
+        var primero = registro();
+        var coincidente = new RegistroAuditoria(UUID.randomUUID(), primero.accion(), primero.resultado(),
+                primero.actorTipo(), primero.actorId(), primero.objetivoUsuarioId(), primero.fecha(),
+                primero.ip(), primero.agente(), primero.detalle());
+        var fueraDelRango = new RegistroAuditoria(UUID.randomUUID(), primero.accion(), primero.resultado(),
+                primero.actorTipo(), primero.actorId(), primero.objetivoUsuarioId(), primero.fecha().minusSeconds(1),
+                primero.ip(), primero.agente(), primero.detalle());
+        adaptador.guardar(primero);
+        adaptador.guardar(coincidente);
+        adaptador.guardar(fueraDelRango);
+        adaptador.guardar(registro());
+
+        var fecha = AHORA.atOffset(ZoneOffset.UTC);
+        var filtros = new FiltrosAuditoria(primero.objetivoUsuarioId(), primero.actorId(), "ROL_ASIGNADO",
+                "EXITO", primero.ip(), fecha, fecha, 1, 1);
+        var primera = adaptador.listar(filtros);
+        var segunda = adaptador.listar(new FiltrosAuditoria(filtros.objetivoUsuarioId(), filtros.actorId(),
+                filtros.accion(), filtros.resultado(), filtros.ip(), fecha, fecha, 2, 1));
+
+        assertThat(primera.total()).isEqualTo(2);
+        assertThat(primera.registros()).extracting(RegistroAuditoria::registroId)
+                .containsExactly(coincidente.registroId());
+        assertThat(segunda.total()).isEqualTo(2);
+        assertThat(segunda.registros()).extracting(RegistroAuditoria::registroId)
+                .containsExactly(primero.registroId());
     }
 }

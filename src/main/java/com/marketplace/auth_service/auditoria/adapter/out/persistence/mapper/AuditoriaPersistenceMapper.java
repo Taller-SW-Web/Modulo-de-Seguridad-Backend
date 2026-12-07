@@ -44,4 +44,12 @@ public final class AuditoriaPersistenceMapper {
             return Optional.empty();
         }
     }
+
+    /** La consulta global conserva el hecho histórico cuando su detalle ya no pasa la validación. */
+    public static RegistroAuditoria aVistaAdministrativa(AuditoriaSeguridadJpaEntity entidad) {
+        return aDominio(entidad).orElseGet(() -> new RegistroAuditoria(entidad.getRegistroId(),
+                AccionAuditable.valueOf(entidad.getAccion()), entidad.getResultado(), entidad.getActorTipo(),
+                entidad.getActorId(), entidad.getObjetivoUsuarioId(), entidad.getFecha().toInstant(),
+                entidad.getIp(), entidad.getAgente(), Map.of()));
+    }
 }
