@@ -280,7 +280,7 @@ jobs:
           # H6-JLL-01: specs del candidato — enlace vencido (410) y permisos diferenciados
           # de Auditoría (frontend #34). Parte de develop con FEAT-16 (acceso cifrado) y el
           # filtro corregido del E2E del guard de administración (frontend #25).
-          ref: b0e03eff77ed47cacacd2db6d2e6719664ce6880
+          ref: b54f4b4f559924327fba55891eff58c4f73f6c10
           path: frontend
           persist-credentials: false
       - uses: actions/setup-java@v4
