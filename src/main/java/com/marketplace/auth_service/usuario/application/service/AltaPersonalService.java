@@ -60,7 +60,9 @@ public final class AltaPersonalService implements AltaPersonalPort {
                 if (!efectos.puedeCrear(actor.sub())) return ResultadoAltaPersonal.Rechazo.SIN_PERMISO;
                 // H6-EVA-01: una cuenta de personal que nadie activó recibe un enlace nuevo con sus mismos datos.
                 // No se cambian nombres ni rol: el alta no sirve para modificar una cuenta existente.
-                var reemitible = cuentas.bloquearReemitible(cuenta.correo());
+                // Un cliente registrado en tienda (RF-03.6) también nace sin términos, pero no es de personal: 409.
+                var reemitible = cuentas.bloquearReemitible(cuenta.correo())
+                        .filter(pendiente -> !efectos.esSoloCliente(pendiente.id()));
                 if (reemitible.isPresent()) {
                     var existente = reemitible.get();
                     efectos.auditarReemision(existente.id(), actor, contexto, ahora);

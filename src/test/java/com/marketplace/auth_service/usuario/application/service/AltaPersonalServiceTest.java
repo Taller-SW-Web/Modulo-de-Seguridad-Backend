@@ -45,6 +45,7 @@ class AltaPersonalServiceTest {
     /** Cuenta de personal pendiente y sin términos con ese correo, o null si no la hay. */
     private CuentaPendiente reemitible;
     private String enlaceA;
+    private boolean soloCliente;
 
     private final CuentasPersonalPort cuentas = new CuentasPersonalPort() {
         @Override public boolean crear(CuentaPersonalNueva cuenta) {
@@ -68,6 +69,7 @@ class AltaPersonalServiceTest {
             return resultado;
         }
         @Override public boolean puedeCrear(UUID actor) { pasos.add("permiso"); return permiso; }
+        @Override public boolean esSoloCliente(UUID usuarioId) { return soloCliente; }
         @Override public void asignarRolInicial(UUID usuarioId, Rol rol) { pasos.add("rol:" + rol); }
         @Override public void auditarCreacion(UUID usuarioId, Rol rol, ActorUsuario actor, ContextoPeticion c, Instant a) {
             pasos.add("auditar");
@@ -162,6 +164,17 @@ class AltaPersonalServiceTest {
         assertThat(creada).isNull();
         assertThat(enlaceA).isEqualTo(existente.id() + "|gina@ejemplo.com|Georgina");
         assertThat(revertida).isFalse();
+    }
+
+    @Test
+    void unClienteSinActivarNoSeReemiteYResponde409() {
+        reemitible = new CuentaPendiente(UUID.randomUUID(), "gina@ejemplo.com", "Gina", CanalOrigen.RETAIL);
+        soloCliente = true;
+        correoLibre = false;
+
+        assertThat(crear(Rol.VENDEDOR)).isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
+        assertThat(pasos).containsExactly("tx", "permiso", "reemitible", "crear", "rechazo:CORREO_NO_DISPONIBLE");
+        assertThat(revertida).isTrue();
     }
 
     @Test

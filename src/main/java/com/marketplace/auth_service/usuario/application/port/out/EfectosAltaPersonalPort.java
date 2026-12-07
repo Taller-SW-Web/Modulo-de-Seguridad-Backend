@@ -18,6 +18,12 @@ public interface EfectosAltaPersonalPort {
     boolean puedeCrear(UUID actor);
 
     /**
+     * La cuenta tiene {@code CLIENTE} como único rol, así que no es de personal y su enlace no se reemite por
+     * el alta administrativa. Una cuenta sin rol (ESC-03.6) o con algún rol de personal sí lo es.
+     */
+    boolean esSoloCliente(UUID usuarioId);
+
+    /**
      * Rol inicial de la cuenta recién creada, sin revocar sesiones (no tiene) ni publicar
      * {@code usuario.roles_cambiados}: la cuenta se anuncia con {@code usuario.creado} al activarse.
      */

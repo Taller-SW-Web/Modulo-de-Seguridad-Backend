@@ -508,6 +508,29 @@ class AltaAdministrativaPostgresTest {
     }
 
     @Test
+    void unClienteRegistradoEnTiendaNoSeReemitePorElAltaAdministrativa() {
+        // Como lo dejará RF-03.6: pendiente, sin términos, origen RETAIL y CLIENTE como único rol.
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into usuario(id, correo, nombres, apellidos, estado, canal_origen) "
+                + "values (?, 'tienda@ejemplo.com', 'Tina', 'Tienda', 'PENDIENTE_VERIFICACION', 'RETAIL')", id);
+        jdbc.update("insert into usuario_rol (usuario_id, rol_codigo) values (?, 'CLIENTE')", id);
+
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("tienda@ejemplo.com", "Tina", "Tienda", Rol.VENDEDOR),
+                CONTEXTO)).isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
+        assertThat(autorizacion.resolver(id).codigosRoles()).containsExactly("CLIENTE");
+        assertThat(contar("outbox where topico = 'correo.activacion_cuenta'")).isZero();
+    }
+
+    @Test
+    void unaCuentaSinRolTambienEsDePersonalYSeReemite() {
+        UUID id = crear("repartidor@ejemplo.com", null);
+
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("repartidor@ejemplo.com", "Rafa", "Ruta", Rol.VENDEDOR),
+                CONTEXTO)).isEqualTo(new ResultadoAltaPersonal.Reemitida(id));
+        assertThat(autorizacion.resolver(id).codigosRoles()).isEmpty();
+    }
+
+    @Test
     void unaCuentaPendienteDadaDeBajaNoSeReemite() {
         UUID id = crear("gina@ejemplo.com", Rol.VENDEDOR);
         jdbc.update("update usuario set estado = 'INACTIVO' where id = ?", id);

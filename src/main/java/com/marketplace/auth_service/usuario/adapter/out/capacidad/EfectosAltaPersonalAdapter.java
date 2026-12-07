@@ -11,6 +11,7 @@ import com.marketplace.auth_service.shared.domain.Rol;
 import com.marketplace.auth_service.usuario.application.port.out.EfectosAltaPersonalPort;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -49,6 +50,11 @@ public final class EfectosAltaPersonalAdapter implements EfectosAltaPersonalPort
         // Igual que la baja: el permiso y el rol se leen de la base, no del token (pudo retirarse).
         var actual = autorizacion.resolver(actor);
         return actual.roles().contains(Rol.ADMIN_SISTEMA) && actual.permisos().contains(Permiso.USUARIO_CREAR);
+    }
+
+    @Override
+    public boolean esSoloCliente(UUID usuarioId) {
+        return autorizacion.resolver(usuarioId).roles().equals(Set.of(Rol.CLIENTE));
     }
 
     @Override
