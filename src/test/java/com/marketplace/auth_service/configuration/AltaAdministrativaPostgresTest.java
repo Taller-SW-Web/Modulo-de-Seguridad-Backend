@@ -223,6 +223,18 @@ class AltaAdministrativaPostgresTest {
         return URLDecoder.decode(enlace.group(1), StandardCharsets.UTF_8);
     }
 
+    /** Tokens claros de todos los correos de activación encolados, en el orden en que se guardaron. */
+    private List<String> tokensDeActivacion() throws Exception {
+        List<String> tokens = new ArrayList<>();
+        for (String carga : jdbc.queryForList("select payload::text from outbox where topico = 'correo.activacion_cuenta' "
+                + "order by creado_en, id", String.class)) {
+            var enlace = ENLACE.matcher(descifrar(carga, "contenido"));
+            assertThat(enlace.find()).isTrue();
+            tokens.add(URLDecoder.decode(enlace.group(1), StandardCharsets.UTF_8));
+        }
+        return tokens;
+    }
+
     private String descifrar(String carga, String campo) throws Exception {
         return cifrado.descifrar(new ObjectMapper().readTree(carga).path(campo).asText());
     }
@@ -352,8 +364,10 @@ class AltaAdministrativaPostgresTest {
     }
 
     @Test
-    void unCorreoYaRegistradoNoCreaNadaNiPublicaEventos() {
+    void unCorreoDeUnaCuentaYaActivadaNoCreaNadaNiPublicaEventos() throws Exception {
         crear("gina@ejemplo.com", Rol.VENDEDOR);
+        assertThat(activacion.activar(tokenDelUltimoCorreo(), CLAVE, CONTEXTO)).isEqualTo(ResultadoActivacion.Estado.ACTIVADA);
+        mensajeria.procesarEventos((tipo, sobre) -> { });
         int cuentas = contar("usuario");
         int filas = contar("outbox");
         auditoria.registros.clear();
@@ -415,5 +429,114 @@ class AltaAdministrativaPostgresTest {
         assertThat(enlace.find()).isTrue();
         assertThat(verificacion.verificar(URLDecoder.decode(enlace.group(1), StandardCharsets.UTF_8), CONTEXTO))
                 .isEqualTo(ResultadoVerificacion.VERIFICADA);
+    }
+
+    // ===== H6-EVA-01: reemisión del enlace de activación (decisión del PO del 28-nov) =====
+
+    @Test
+    void unAltaSobreUnaCuentaSinActivarReemiteElEnlaceConElMismoUuid() throws Exception {
+        UUID id = crear("gina@ejemplo.com", Rol.GESTOR_COMERCIAL);
+        String anterior = tokenDelUltimoCorreo();
+        auditoria.registros.clear();
+
+        var resultado = alta.crear(admin, new SolicitudAltaPersonal("GINA@ejemplo.com", "Otra", "Persona",
+                Rol.ADMIN_SISTEMA), CONTEXTO);
+
+        assertThat(resultado).isEqualTo(new ResultadoAltaPersonal.Reemitida(id));
+        // Misma cuenta, con sus datos y su rol: el alta no sirve para cambiarlos.
+        assertThat(contar("usuario where correo = 'gina@ejemplo.com'")).isEqualTo(1);
+        var fila = jdbc.queryForMap("select nombres, estado::text as estado, acepta_terminos from usuario where id = ?", id);
+        assertThat(fila).containsEntry("nombres", "Gina").containsEntry("estado", "PENDIENTE_VERIFICACION")
+                .containsEntry("acepta_terminos", false);
+        assertThat(autorizacion.resolver(id).codigosRoles()).containsExactly("GESTOR_COMERCIAL");
+        // Un segundo correo con otro enlace; el primero queda invalidado en la misma transacción.
+        var tokens = tokensDeActivacion();
+        assertThat(tokens).hasSize(2);
+        String nuevo = tokens.get(1);
+        assertThat(nuevo).isNotEqualTo(anterior);
+        assertThat(jdbc.queryForList("select usado from token_un_uso where usuario_id = ? and proposito = 'ACTIVACION' "
+                + "order by creado_en", Boolean.class, id)).containsExactly(true, false);
+        assertThat(contar("outbox where topico like 'usuario.%'")).isZero();
+        assertThat(auditoria.registros).singleElement().satisfies(r -> {
+            assertThat(r.accion()).isEqualTo("USUARIO_CREADO");
+            assertThat(r.resultado()).isEqualTo("EXITO");
+            assertThat(r.objetivoUsuarioId()).isEqualTo(id);
+            assertThat(r.detalle()).containsEntry("via", "ALTA_ADMINISTRATIVA").containsEntry("reemision", "true");
+            assertThat(r.detalle().values()).doesNotContain(anterior, nuevo);
+        });
+
+        // El enlace anterior ya no sirve y el nuevo activa la cuenta.
+        assertThat(activacion.activar(anterior, CLAVE, CONTEXTO)).isEqualTo(ResultadoActivacion.Estado.YA_USADA);
+        assertThat(estado(id)).isEqualTo("PENDIENTE_VERIFICACION");
+        assertThat(activacion.activar(nuevo, CLAVE, CONTEXTO)).isEqualTo(ResultadoActivacion.Estado.ACTIVADA);
+        assertThat(estado(id)).isEqualTo("ACTIVO");
+
+        // Ya activa, otra alta con el mismo correo vuelve a ser 409 y no envía nada.
+        int correos = contar("outbox where topico = 'correo.activacion_cuenta'");
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("gina@ejemplo.com", "Gina", "Gestora", null), CONTEXTO))
+                .isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
+        assertThat(contar("outbox where topico = 'correo.activacion_cuenta'")).isEqualTo(correos);
+    }
+
+    @Test
+    void unEnlaceVencidoSeRecuperaConOtraAltaYElVencidoSigueSinServir() throws Exception {
+        UUID id = crear("gina@ejemplo.com", Rol.VENDEDOR);
+        String vencido = tokenDelUltimoCorreo();
+        jdbc.update("update token_un_uso set creado_en = now() - interval '73 hours', "
+                + "expiracion = now() - interval '1 hour' where usuario_id = ?", id);
+        assertThat(activacion.activar(vencido, CLAVE, CONTEXTO)).isEqualTo(ResultadoActivacion.Estado.EXPIRADA);
+
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("gina@ejemplo.com", "Gina", "Gestora", Rol.VENDEDOR),
+                CONTEXTO)).isEqualTo(new ResultadoAltaPersonal.Reemitida(id));
+
+        String nuevo = tokensDeActivacion().get(1);
+        assertThat(activacion.activar(vencido, CLAVE, CONTEXTO)).isEqualTo(ResultadoActivacion.Estado.EXPIRADA);
+        assertThat(activacion.activar(nuevo, CLAVE, CONTEXTO)).isEqualTo(ResultadoActivacion.Estado.ACTIVADA);
+        assertThat(estado(id)).isEqualTo("ACTIVO");
+    }
+
+    @Test
+    void unRegistroPublicoPendienteNoSeReemitePorElAltaAdministrativa() {
+        var cliente = registro.registrar(new SolicitudRegistro("cliente@ejemplo.com", "María", "Quispe",
+                "+51987654321", "WEB", CLAVE), CONTEXTO);
+        assertThat(cliente).isInstanceOf(ResultadoRegistro.Creada.class);
+
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("cliente@ejemplo.com", "María", "Quispe", Rol.VENDEDOR),
+                CONTEXTO)).isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
+        assertThat(contar("outbox where topico = 'correo.activacion_cuenta'")).isZero();
+        assertThat(contar("token_un_uso where proposito = 'ACTIVACION'")).isZero();
+    }
+
+    @Test
+    void unClienteRegistradoEnTiendaNoSeReemitePorElAltaAdministrativa() {
+        // Como lo dejará RF-03.6: pendiente, sin términos, origen RETAIL y CLIENTE como único rol.
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into usuario(id, correo, nombres, apellidos, estado, canal_origen) "
+                + "values (?, 'tienda@ejemplo.com', 'Tina', 'Tienda', 'PENDIENTE_VERIFICACION', 'RETAIL')", id);
+        jdbc.update("insert into usuario_rol (usuario_id, rol_codigo) values (?, 'CLIENTE')", id);
+
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("tienda@ejemplo.com", "Tina", "Tienda", Rol.VENDEDOR),
+                CONTEXTO)).isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
+        assertThat(autorizacion.resolver(id).codigosRoles()).containsExactly("CLIENTE");
+        assertThat(contar("outbox where topico = 'correo.activacion_cuenta'")).isZero();
+    }
+
+    @Test
+    void unaCuentaSinRolTambienEsDePersonalYSeReemite() {
+        UUID id = crear("repartidor@ejemplo.com", null);
+
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("repartidor@ejemplo.com", "Rafa", "Ruta", Rol.VENDEDOR),
+                CONTEXTO)).isEqualTo(new ResultadoAltaPersonal.Reemitida(id));
+        assertThat(autorizacion.resolver(id).codigosRoles()).isEmpty();
+    }
+
+    @Test
+    void unaCuentaPendienteDadaDeBajaNoSeReemite() {
+        UUID id = crear("gina@ejemplo.com", Rol.VENDEDOR);
+        jdbc.update("update usuario set estado = 'INACTIVO' where id = ?", id);
+
+        assertThat(alta.crear(admin, new SolicitudAltaPersonal("gina@ejemplo.com", "Gina", "Gestora", Rol.VENDEDOR),
+                CONTEXTO)).isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
+        assertThat(contar("outbox where topico = 'correo.activacion_cuenta'")).isEqualTo(1);
     }
 }

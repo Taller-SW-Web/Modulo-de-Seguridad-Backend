@@ -43,7 +43,7 @@ public class ActividadController {
                 p, t, resultado.total());
     }
 
-    private static RegistroResponse aRespuesta(RegistroSeguro r) {
+    static RegistroResponse aRespuesta(RegistroSeguro r) {
         return new RegistroResponse(r.registroId(), r.fecha(), r.accion(), r.resultado(), r.actorTipo(), r.actorId(),
                 r.objetivoUsuarioId(), r.ip(), r.agente(), r.detalle().isEmpty() ? null : r.detalle());
     }
