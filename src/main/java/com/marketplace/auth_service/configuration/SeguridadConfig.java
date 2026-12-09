@@ -1,5 +1,6 @@
 package com.marketplace.auth_service.configuration;
 
+import com.marketplace.auth_service.shared.adapter.web.CapturaLlamante;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.marketplace.auth_service.autorizacion.application.port.in.AutorizacionPort;
 import com.marketplace.auth_service.autorizacion.domain.exception.AccesoDenegadoException;
@@ -27,6 +28,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 import java.time.Clock;
@@ -149,7 +151,9 @@ public class SeguridadConfig {
                         .accessDeniedHandler(respuestas))
                 .exceptionHandling(errores -> errores
                         .authenticationEntryPoint(respuestas)
-                        .accessDeniedHandler(respuestas));
+                        .accessDeniedHandler(respuestas))
+                // Registro de peticiones: anota quién llama apenas se valida el token (docs/operacion/LOGS.md).
+                .addFilterAfter(new CapturaLlamante(), BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 
