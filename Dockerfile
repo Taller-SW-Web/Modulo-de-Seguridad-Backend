@@ -32,7 +32,12 @@ RUN for attempt in 1 2 3; do \
     exit 1
 
 # --- Runtime: solo JRE, usuario sin privilegios. ---
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21-jre-resolute@sha256:894c3a4a5504a844f6b51d2c6c4b15cff27b5a87641cb8d2d89c810a82782be2
+# Actualizar glibc hasta que la base Temurin incorpore la revisión 2.43-2ubuntu2.8.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade --no-install-recommends \
+        libc-bin libc-gconv-modules-extra libc6 locales \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system g7 && useradd --system --gid g7 --home-dir /app --shell /usr/sbin/nologin g7 \
     && mkdir -p /app /run/config/g7 && chown -R g7:g7 /app
 WORKDIR /app
