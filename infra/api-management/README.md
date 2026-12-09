@@ -185,8 +185,11 @@ La pasarela depende de la suscripción Azure for Students de Sergio:
 - **Crédito:** Azure for Students da 100 USD por 12 meses y no cobra a
   tarjeta: si el crédito se acaba, Azure deshabilita los recursos, no factura.
   Por eso existe el respaldo directo.
-- **Qué evitar:** Application Insights y otros recursos de pago en el mismo
-  grupo. Las métricas básicas de Azure Monitor no cuestan.
+- **Application Insights** (`g7-seguridad-insights`, sobre el workspace
+  `g7-seguridad-logs`) recibe el 100 % de las peticiones de la pasarela. Los
+  primeros 5 GB al mes son gratis y el workspace tiene un tope diario de
+  0,15 GB, así que no puede cobrar. No agregar otros recursos de pago al grupo.
+  Panel y consultas: `observabilidad/README.md`.
 - **Vigilancia:** revisar una vez por semana el gasto del grupo:
 
   ```bash
