@@ -22,6 +22,7 @@ Solo usa la biblioteca estándar. Devuelve 0 si las cuatro comprobaciones pasan.
 """
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -122,9 +123,13 @@ def cors(pasarela):
     return acordado, ajeno, correcto
 
 
-def limite(pasarela, clave, rafaga, maximo, dentro):
+def limite(pasarela, clave, rafaga, maximo, dentro, tolerancia):
     """En una ventana limpia: primero `dentro` peticiones seguidas, que deben responder 200;
-    luego el resto de la ráfaga en paralelo, para que quepa en un minuto y supere la cuota."""
+    luego el resto de la ráfaga en paralelo, para que quepa en un minuto y supere la cuota.
+
+    El contador del plan Consumption es aproximado (Microsoft lo advierte): se aceptan
+    entre `tolerancia` y 1/`tolerancia` veces la cuota. Así una cuota mucho menor, como
+    la de 30/min de H5, hace fallar la prueba aunque responda 429."""
     time.sleep(61)
     url = pasarela + '/auth/.well-known/openid-configuration'
     cabeceras = {CABECERA_CLAVE: clave}
@@ -140,21 +145,29 @@ def limite(pasarela, clave, rafaga, maximo, dentro):
     con_reintento = bool(reintentos) and all(valor and valor.strip().isdigit() for valor in reintentos)
     aceptadas, rechazadas = estados.count(200), estados.count(429)
     primera = estados.index(429) + 1 if 429 in estados else None
-    correcto = (dentro_ok and rechazadas > 0 and con_reintento
-                and aceptadas <= maximo and aceptadas + rechazadas == rafaga)
+    minimo, tope = math.ceil(maximo * tolerancia), math.floor(maximo / tolerancia)
+    en_cuota = minimo <= aceptadas <= tope
+    correcto = (dentro_ok and rechazadas > 0 and con_reintento and en_cuota
+                and aceptadas + rechazadas == rafaga)
     return {'dentro': dentro, 'dentro_ok': dentro_ok, 'aceptadas': aceptadas, 'rechazadas': rechazadas,
-            'primera': primera, 'reintento': reintento, 'con_reintento': con_reintento}, correcto
+            'primera': primera, 'reintento': reintento, 'con_reintento': con_reintento,
+            'minimo': minimo, 'tope': tope, 'en_cuota': en_cuota}, correcto
 
 
 def main():
     analizador = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     analizador.add_argument('--rafaga', type=int, default=320, help='peticiones de la prueba de límite')
     analizador.add_argument('--limite', type=int, default=300, help='peticiones por minuto de la política')
+    analizador.add_argument('--tolerancia', type=float, default=0.9,
+                            help='fracción mínima de la cuota que debe aceptarse (contador aproximado)')
     analizador.add_argument('--dentro', type=int, default=10,
                             help='peticiones seguidas al inicio de la ventana que deben responder 200')
     opciones = analizador.parse_args()
     if not 0 < opciones.dentro < opciones.limite < opciones.rafaga:
         print('Se necesita 0 < --dentro < --limite < --rafaga.', file=sys.stderr)
+        return 2
+    if not 0 < opciones.tolerancia <= 1:
+        print('--tolerancia debe estar entre 0 y 1.', file=sys.stderr)
         return 2
     pasarela = os.environ.get('G7_PASARELA_URL', '').rstrip('/')
     clave = os.environ.get('G7_PASARELA_CLAVE', '')
@@ -169,7 +182,8 @@ def main():
     filas, igual = equivalencia(directa, pasarela, clave)
     estado_sin_clave, protegido = acceso(pasarela)
     acordado, ajeno, cors_correcto = cors(pasarela)
-    cuota, limitado = limite(pasarela, clave, opciones.rafaga, opciones.limite, opciones.dentro)
+    cuota, limitado = limite(pasarela, clave, opciones.rafaga, opciones.limite, opciones.dentro,
+                             opciones.tolerancia)
 
     print(f'Fecha (UTC): {datetime.now(timezone.utc):%Y-%m-%d %H:%M}')
     print(f'Directa: {directa}')
@@ -190,6 +204,8 @@ def main():
     print(f'| Dentro de la cuota: {cuota["dentro"]} peticiones seguidas | '
           f'{"todas con 200" if cuota["dentro_ok"] else "ALGUNA SIN 200"} |')
     print(f'| Ráfaga de {opciones.rafaga} peticiones | {cuota["aceptadas"]} con 200 y {cuota["rechazadas"]} con 429 |')
+    print(f'| Cuota de {opciones.limite}/min (se aceptan {cuota["minimo"]} a {cuota["tope"]} con 200) | '
+          f'{"cumple" if cuota["en_cuota"] else "NO CUMPLE"} |')
     print(f'| Primera petición rechazada | {cuota["primera"] if cuota["primera"] else "ninguna"} |')
     print(f'| `Retry-After` en los 429 | {cuota["reintento"] if cuota["con_reintento"] else "FALTA"} |')
     return 0 if igual and protegido and cors_correcto and limitado else 1

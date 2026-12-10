@@ -104,13 +104,17 @@ directa. Lo comprueba la primera tabla de `probar_pasarela.py`.
      origen, `POST` y las cabeceras `Content-Type` y `Ocp-Apim-Subscription-Key`;
      la de otro origen no recibe permiso;
    - dentro de la cuota, las 10 primeras peticiones de la ventana responden `200`;
-   - de 320 peticiones, como mucho 300 con `200` y el resto con `429`, todas con
-     `Retry-After`. La ráfaga va en paralelo para que quepa en el minuto.
+   - de 320 peticiones, entre 270 y 333 con `200` (90 % de la cuota, por el
+     contador aproximado que se explica abajo) y el resto con `429`, todas con
+     `Retry-After`. Una cuota menor, como la de 30/min de H5, hace fallar la
+     prueba aunque responda `429`. La ráfaga va en paralelo para que quepa en el
+     minuto.
 
    En el plan Consumption el contador de `rate-limit` es aproximado: el 10-nov,
    con límite de 30, cortó en la petición 27. Microsoft advierte que, por la
    arquitectura distribuida de la pasarela, el límite nunca es del todo exacto.
-   La prueba acepta cualquier corte en el límite o por debajo.
+   Por eso la prueba acepta un margen del 10 % alrededor de la cuota
+   (`--tolerancia 0.9`), pero no un límite muy distinto.
 
 2. Abre el recurso en el portal de Azure, sección **Métricas**, métrica
    **Requests**, y divide por código de respuesta. Debe verse el tráfico de la
