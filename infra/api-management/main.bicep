@@ -1,7 +1,7 @@
 // Pasarela de API Management de G7 (FEAT-19-T2 y T3, ADR-010).
 // Crea una instancia de Azure API Management en plan Consumption, importa el
-// subconjunto publicado del contrato, aplica la política de acceso y de límite,
-// y deja una suscripción de demostración.
+// subconjunto publicado del contrato, aplica la política de acceso, CORS y límite,
+// y crea una suscripción por módulo consumidor más la de demostración.
 //
 // Validada y desplegada el 10-nov-2026 en South Central US (despliegue
 // «feat19-apim», 1 min 45 s). La suscripción de estudiante de la UNMSM solo
@@ -21,6 +21,18 @@ param nombrePublicador string = 'G7 Seguridad'
 
 @description('URL base del backend de G7. La URL directa sigue funcionando.')
 param urlBackend string = 'https://g7-auth-service.onrender.com/api/v1'
+
+@description('Una suscripción por cliente técnico. El nombre coincide con su client_id para cruzar las métricas de la pasarela con la auditoría de G7.')
+param modulos array = [
+  'modulo-marketplace'
+  'modulo-despacho'
+  'modulo-chatbot'
+  'modulo-retail'
+  'modulo-ventas'
+  'modulo-postventa'
+  'modulo-productos'
+  'promotions-svc'
+]
 
 resource apim 'Microsoft.ApiManagement/service@2022-08-01' = {
   name: nombre
@@ -64,8 +76,8 @@ resource producto 'Microsoft.ApiManagement/service/products@2022-08-01' = {
   parent: apim
   name: 'g7-demostracion'
   properties: {
-    displayName: 'G7 — demostración H5'
-    description: 'Acceso a la API de identidad de G7 por la pasarela, con límite de 30 peticiones por minuto.'
+    displayName: 'G7 — acceso por la pasarela'
+    description: 'Acceso a la API de identidad de G7 por la pasarela, con límite de 300 peticiones por minuto por suscripción.'
     subscriptionRequired: true
     approvalRequired: false
     state: 'published'
@@ -86,6 +98,16 @@ resource suscripcion 'Microsoft.ApiManagement/service/subscriptions@2022-08-01' 
     state: 'active'
   }
 }
+
+resource suscripcionesModulos 'Microsoft.ApiManagement/service/subscriptions@2022-08-01' = [for modulo in modulos: {
+  parent: apim
+  name: modulo
+  properties: {
+    displayName: modulo
+    scope: producto.id
+    state: 'active'
+  }
+}]
 
 @description('URL de la API por la pasarela. La clave de suscripción se lee aparte y no se imprime aquí.')
 output urlPasarela string = '${apim.properties.gatewayUrl}/seguridad/v1'
