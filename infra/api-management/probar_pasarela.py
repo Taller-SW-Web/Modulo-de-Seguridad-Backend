@@ -158,7 +158,7 @@ def main():
     analizador = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     analizador.add_argument('--rafaga', type=int, default=320, help='peticiones de la prueba de límite')
     analizador.add_argument('--limite', type=int, default=300, help='peticiones por minuto de la política')
-    analizador.add_argument('--tolerancia', type=float, default=0.9,
+    analizador.add_argument('--tolerancia', type=float, default=0.8,
                             help='fracción mínima de la cuota que debe aceptarse (contador aproximado)')
     analizador.add_argument('--dentro', type=int, default=10,
                             help='peticiones seguidas al inicio de la ventana que deben responder 200')
@@ -178,6 +178,11 @@ def main():
 
     # Despierta el servicio de Render antes de comparar tiempos y estados.
     pedir('GET', directa + '/auth/.well-known/jwks.json')
+    # Si una corrida anterior agotó la cuota de la clave, espera a que se renueve.
+    estado, cabeceras, _ = pedir('GET', pasarela + '/auth/.well-known/jwks.json', {CABECERA_CLAVE: clave})
+    if estado == 429:
+        espera = {k.lower(): v for k, v in cabeceras.items()}.get('retry-after', '60')
+        time.sleep(int(espera) + 1 if espera.strip().isdigit() else 61)
 
     filas, igual = equivalencia(directa, pasarela, clave)
     estado_sin_clave, protegido = acceso(pasarela)
