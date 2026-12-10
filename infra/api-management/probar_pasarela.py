@@ -4,9 +4,11 @@ Hace cuatro comprobaciones y nunca imprime la clave de suscripción:
 
 1. Equivalencia: las rutas públicas responden igual por la pasarela que directo.
 2. Acceso: sin clave de suscripción, la pasarela rechaza la petición.
-3. CORS: la petición previa del navegador desde la SPA de G7 se acepta sin clave,
-   y la de un origen no acordado no recibe permiso.
-4. Límite: una ráfaga por encima de 300 peticiones por minuto recibe 429.
+3. CORS: la petición previa del navegador desde la SPA de G7 responde 2xx sin clave
+   y permite el origen, el método y las cabeceras pedidas; la de un origen no
+   acordado no recibe permiso.
+4. Límite: dentro de la cuota la pasarela acepta las peticiones, y una ráfaga por
+   encima de 300 peticiones por minuto recibe 429 con Retry-After.
 
 Variables de entorno:
     G7_PASARELA_URL    URL de la API en la pasarela, sin barra final (obligatoria)
@@ -14,7 +16,7 @@ Variables de entorno:
     G7_DIRECTA_URL     por defecto https://g7-auth-service.onrender.com/api/v1
 
 Uso:
-    python infra/api-management/probar_pasarela.py [--rafaga 320] [--limite 300]
+    python infra/api-management/probar_pasarela.py [--rafaga 320] [--limite 300] [--dentro 10]
 
 Solo usa la biblioteca estándar. Devuelve 0 si las cuatro comprobaciones pasan.
 """
@@ -32,6 +34,8 @@ CABECERA_CLAVE = 'Ocp-Apim-Subscription-Key'
 UUID_INEXISTENTE = '00000000-0000-4000-8000-000000000000'
 ORIGEN_ACORDADO = 'https://g7-seguridad-spa.onrender.com'
 ORIGEN_AJENO = 'https://origen-no-acordado.example'
+METODO_PEDIDO = 'POST'
+CABECERAS_PEDIDAS = ('content-type', 'ocp-apim-subscription-key')
 
 # (método, ruta, estado esperado). Ninguna necesita credenciales de G7.
 RUTAS_EQUIVALENCIA = [
@@ -84,43 +88,74 @@ def acceso(pasarela):
     return estado, estado == 401
 
 
+def lista(valor):
+    """Una cabecera de lista CORS en minúsculas, sin espacios."""
+    return {parte.strip().lower() for parte in (valor or '').split(',') if parte.strip()}
+
+
 def previa(pasarela, origen):
     """Petición previa de CORS, como la envía el navegador: sin clave de suscripción."""
     estado, cabeceras, _ = pedir('OPTIONS', pasarela + '/auth/login', {
         'Origin': origen,
-        'Access-Control-Request-Method': 'POST',
-        'Access-Control-Request-Headers': 'content-type,ocp-apim-subscription-key',
+        'Access-Control-Request-Method': METODO_PEDIDO,
+        'Access-Control-Request-Headers': ','.join(CABECERAS_PEDIDAS),
     })
-    permitido = {k.lower(): v for k, v in cabeceras.items()}.get('access-control-allow-origin')
-    return estado, permitido
+    cabeceras = {k.lower(): v for k, v in cabeceras.items()}
+    return {
+        'estado': estado,
+        'origen': cabeceras.get('access-control-allow-origin'),
+        'metodos': lista(cabeceras.get('access-control-allow-methods')),
+        'cabeceras': lista(cabeceras.get('access-control-allow-headers')),
+    }
 
 
 def cors(pasarela):
-    estado_a, permitido_a = previa(pasarela, ORIGEN_ACORDADO)
-    estado_b, permitido_b = previa(pasarela, ORIGEN_AJENO)
-    correcto = permitido_a == ORIGEN_ACORDADO and permitido_b not in (ORIGEN_AJENO, '*')
-    return (estado_a, permitido_a), (estado_b, permitido_b), correcto
+    """La SPA recibe 2xx con su origen, el método y las cabeceras; el origen ajeno, nada."""
+    acordado = previa(pasarela, ORIGEN_ACORDADO)
+    ajeno = previa(pasarela, ORIGEN_AJENO)
+    acordado['metodo_ok'] = METODO_PEDIDO.lower() in acordado['metodos'] or '*' in acordado['metodos']
+    acordado['cabeceras_ok'] = '*' in acordado['cabeceras'] or set(CABECERAS_PEDIDAS) <= acordado['cabeceras']
+    correcto = (200 <= acordado['estado'] < 300
+                and acordado['origen'] == ORIGEN_ACORDADO
+                and acordado['metodo_ok'] and acordado['cabeceras_ok']
+                and ajeno['origen'] not in (ORIGEN_AJENO, '*'))
+    return acordado, ajeno, correcto
 
 
-def limite(pasarela, clave, rafaga, maximo):
-    """Espera una ventana limpia y envía la ráfaga en paralelo, para que quepa en un minuto."""
+def limite(pasarela, clave, rafaga, maximo, dentro):
+    """En una ventana limpia: primero `dentro` peticiones seguidas, que deben responder 200;
+    luego el resto de la ráfaga en paralelo, para que quepa en un minuto y supere la cuota."""
     time.sleep(61)
     url = pasarela + '/auth/.well-known/openid-configuration'
+    cabeceras = {CABECERA_CLAVE: clave}
+    iniciales = [pedir('GET', url, cabeceras) for _ in range(dentro)]
     with ThreadPoolExecutor(max_workers=20) as hilos:
-        respuestas = list(hilos.map(lambda _: pedir('GET', url, {CABECERA_CLAVE: clave}), range(rafaga)))
+        resto = list(hilos.map(lambda _: pedir('GET', url, cabeceras), range(rafaga - dentro)))
+    respuestas = iniciales + resto
     estados = [estado for estado, _, _ in respuestas]
-    reintento = next((cab.get('Retry-After') for estado, cab, _ in respuestas if estado == 429), None)
+    dentro_ok = all(estado == 200 for estado, _, _ in iniciales)
+    reintentos = [{k.lower(): v for k, v in cab.items()}.get('retry-after')
+                  for estado, cab, _ in respuestas if estado == 429]
+    reintento = reintentos[0] if reintentos else None
+    con_reintento = bool(reintentos) and all(valor and valor.strip().isdigit() for valor in reintentos)
     aceptadas, rechazadas = estados.count(200), estados.count(429)
     primera = estados.index(429) + 1 if 429 in estados else None
-    correcto = rechazadas > 0 and aceptadas <= maximo and aceptadas + rechazadas == rafaga
-    return aceptadas, rechazadas, primera, reintento, correcto
+    correcto = (dentro_ok and rechazadas > 0 and con_reintento
+                and aceptadas <= maximo and aceptadas + rechazadas == rafaga)
+    return {'dentro': dentro, 'dentro_ok': dentro_ok, 'aceptadas': aceptadas, 'rechazadas': rechazadas,
+            'primera': primera, 'reintento': reintento, 'con_reintento': con_reintento}, correcto
 
 
 def main():
     analizador = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     analizador.add_argument('--rafaga', type=int, default=320, help='peticiones de la prueba de límite')
     analizador.add_argument('--limite', type=int, default=300, help='peticiones por minuto de la política')
+    analizador.add_argument('--dentro', type=int, default=10,
+                            help='peticiones seguidas al inicio de la ventana que deben responder 200')
     opciones = analizador.parse_args()
+    if not 0 < opciones.dentro < opciones.limite < opciones.rafaga:
+        print('Se necesita 0 < --dentro < --limite < --rafaga.', file=sys.stderr)
+        return 2
     pasarela = os.environ.get('G7_PASARELA_URL', '').rstrip('/')
     clave = os.environ.get('G7_PASARELA_CLAVE', '')
     directa = os.environ.get('G7_DIRECTA_URL', 'https://g7-auth-service.onrender.com/api/v1').rstrip('/')
@@ -134,8 +169,7 @@ def main():
     filas, igual = equivalencia(directa, pasarela, clave)
     estado_sin_clave, protegido = acceso(pasarela)
     acordado, ajeno, cors_correcto = cors(pasarela)
-    aceptadas, rechazadas, primera, reintento, limitado = limite(pasarela, clave, opciones.rafaga,
-                                                                 opciones.limite)
+    cuota, limitado = limite(pasarela, clave, opciones.rafaga, opciones.limite, opciones.dentro)
 
     print(f'Fecha (UTC): {datetime.now(timezone.utc):%Y-%m-%d %H:%M}')
     print(f'Directa: {directa}')
@@ -148,11 +182,16 @@ def main():
     print('| Comprobación | Resultado |')
     print('|---|---|')
     print(f'| Sin clave de suscripción | {estado_sin_clave} ({"rechazada" if protegido else "NO RECHAZADA"}) |')
-    print(f'| CORS desde la SPA de G7, sin clave | {acordado[0]}, permite `{acordado[1]}` |')
-    print(f'| CORS desde un origen no acordado | {ajeno[0]}, permite `{ajeno[1]}` |')
-    print(f'| Ráfaga de {opciones.rafaga} peticiones | {aceptadas} con 200 y {rechazadas} con 429 |')
-    print(f'| Primera petición rechazada | {primera if primera else "ninguna"} |')
-    print(f'| `Retry-After` del primer 429 | {reintento if reintento else "sin cabecera"} |')
+    print(f'| CORS desde la SPA de G7, sin clave | {acordado["estado"]}, permite `{acordado["origen"]}` |')
+    print(f'| CORS: método `{METODO_PEDIDO}` permitido | {"sí" if acordado["metodo_ok"] else "NO"} |')
+    print(f'| CORS: cabeceras `{", ".join(CABECERAS_PEDIDAS)}` permitidas | '
+          f'{"sí" if acordado["cabeceras_ok"] else "NO"} |')
+    print(f'| CORS desde un origen no acordado | {ajeno["estado"]}, permite `{ajeno["origen"]}` |')
+    print(f'| Dentro de la cuota: {cuota["dentro"]} peticiones seguidas | '
+          f'{"todas con 200" if cuota["dentro_ok"] else "ALGUNA SIN 200"} |')
+    print(f'| Ráfaga de {opciones.rafaga} peticiones | {cuota["aceptadas"]} con 200 y {cuota["rechazadas"]} con 429 |')
+    print(f'| Primera petición rechazada | {cuota["primera"] if cuota["primera"] else "ninguna"} |')
+    print(f'| `Retry-After` en los 429 | {cuota["reintento"] if cuota["con_reintento"] else "FALTA"} |')
     return 0 if igual and protegido and cors_correcto and limitado else 1
 
 

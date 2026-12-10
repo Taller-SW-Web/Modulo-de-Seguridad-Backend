@@ -98,10 +98,14 @@ directa. Lo comprueba la primera tabla de `probar_pasarela.py`.
    python infra/api-management/probar_pasarela.py
    ```
 
-   Debe terminar con código 0: rutas iguales, `401` sin clave, la petición
-   previa de CORS desde la SPA de G7 permitida y la de otro origen no, y de 320
-   peticiones como mucho 300 con `200` y el resto con `429`. La ráfaga va en
-   paralelo para que quepa en el minuto.
+   Debe terminar con código 0:
+   - rutas iguales y `401` sin clave;
+   - la petición previa de CORS desde la SPA de G7 responde `2xx` y permite su
+     origen, `POST` y las cabeceras `Content-Type` y `Ocp-Apim-Subscription-Key`;
+     la de otro origen no recibe permiso;
+   - dentro de la cuota, las 10 primeras peticiones de la ventana responden `200`;
+   - de 320 peticiones, como mucho 300 con `200` y el resto con `429`, todas con
+     `Retry-After`. La ráfaga va en paralelo para que quepa en el minuto.
 
    En el plan Consumption el contador de `rate-limit` es aproximado: el 10-nov,
    con límite de 30, cortó en la petición 27. Microsoft advierte que, por la
