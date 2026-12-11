@@ -2,7 +2,9 @@ package com.marketplace.auth_service.usuario.adapter.out.persistence.adapter;
 
 import com.marketplace.auth_service.usuario.adapter.out.persistence.entity.UsuarioJpaEntity;
 import com.marketplace.auth_service.usuario.adapter.out.persistence.repository.UsuarioJpaRepository;
+import com.marketplace.auth_service.usuario.application.dto.SolicitudClienteRetail;
 import com.marketplace.auth_service.usuario.application.port.out.CuentasPersonalPort;
+import com.marketplace.auth_service.usuario.application.port.out.CuentasRetailPort;
 import com.marketplace.auth_service.usuario.domain.model.CanalOrigen;
 import com.marketplace.auth_service.usuario.domain.model.CuentaPendiente;
 import com.marketplace.auth_service.usuario.domain.model.CuentaPersonalNueva;
@@ -22,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
  * con los términos aceptados.
  */
 @Transactional(propagation = Propagation.MANDATORY)
-public class CuentasPersonalJpaAdapter implements CuentasPersonalPort {
+public class CuentasPersonalJpaAdapter implements CuentasPersonalPort, CuentasRetailPort {
     private final UsuarioJpaRepository usuarios;
 
     public CuentasPersonalJpaAdapter(UsuarioJpaRepository usuarios) {
@@ -31,22 +33,32 @@ public class CuentasPersonalJpaAdapter implements CuentasPersonalPort {
 
     @Override
     public boolean crear(CuentaPersonalNueva cuenta) {
-        if (usuarios.findByCorreo(cuenta.correo()).isPresent()) {
-            return false;
-        }
+        return insertar(cuenta.id(), cuenta.correo(), cuenta.nombres(), cuenta.apellidos(),
+                null, CanalOrigen.WEB, cuenta.creadaEn());
+    }
+
+    @Override
+    public boolean crearClienteRetail(UUID id, SolicitudClienteRetail solicitud, Instant ahora) {
+        return insertar(id, solicitud.correo(), solicitud.nombres(), solicitud.apellidos(),
+                solicitud.celular(), CanalOrigen.RETAIL, ahora);
+    }
+
+    private boolean insertar(UUID id, String correo, String nombres, String apellidos,
+                             String celular, CanalOrigen canal, Instant ahora) {
+        if (usuarios.findByCorreo(correo).isPresent()) return false;
         var entity = new UsuarioJpaEntity();
-        entity.setId(cuenta.id());
-        entity.setCorreo(cuenta.correo());
-        entity.setNombres(cuenta.nombres());
-        entity.setApellidos(cuenta.apellidos());
+        entity.setId(id);
+        entity.setCorreo(correo);
+        entity.setNombres(nombres);
+        entity.setApellidos(apellidos);
+        entity.setCelular(celular);
         entity.setEstado(EstadoCuenta.PENDIENTE_VERIFICACION);
         entity.setCorreoVerificado(false);
         entity.setCelularVerificado(false);
         entity.setMfaHabilitado(false);
         entity.setAceptaTerminos(false);
-        // El canal describe por dónde se registró un cliente; el personal lo crea el panel (WEB).
-        entity.setCanalOrigen(CanalOrigen.WEB);
-        entity.setCreadoEn(cuenta.creadaEn().atOffset(ZoneOffset.UTC));
+        entity.setCanalOrigen(canal);
+        entity.setCreadoEn(ahora.atOffset(ZoneOffset.UTC));
         try {
             usuarios.saveAndFlush(entity);
         } catch (DataIntegrityViolationException correoConcurrente) {

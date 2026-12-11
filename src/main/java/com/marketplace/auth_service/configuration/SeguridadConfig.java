@@ -132,7 +132,11 @@ public class SeguridadConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/password/politica").permitAll()
                         .requestMatchers(HttpMethod.GET, SALUD).permitAll()
                         .requestMatchers(HttpMethod.POST, TOKEN_SERVICIO).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auditoria").access(puedeConsultarAuditoria(autorizacion))
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auditoria").access(permisoVigente(autorizacion, Permiso.AUDITORIA_VER))
+                        .requestMatchers(HttpMethod.POST, "/api/v1/usuarios/clientes")
+                            .access(permisoVigente(autorizacion, Permiso.CLIENTE_REGISTRAR))
+                        .requestMatchers(HttpMethod.POST, "/api/v1/usuarios/busqueda-documento")
+                            .access(permisoVigente(autorizacion, Permiso.CLIENTE_BUSCAR))
                         .requestMatchers(HttpMethod.POST, INTROSPECCION)
                             .access(ReglasIntegracion.soloServicio(ScopeServicio.TOKENS_INTROSPECCION))
                         .requestMatchers(HttpMethod.GET, ROLES, PERMISOS)
@@ -157,8 +161,8 @@ public class SeguridadConfig {
         return http.build();
     }
 
-    private static AuthorizationManager<RequestAuthorizationContext> puedeConsultarAuditoria(
-            ObjectProvider<AutorizacionPort> proveedor) {
+    private static AuthorizationManager<RequestAuthorizationContext> permisoVigente(
+            ObjectProvider<AutorizacionPort> proveedor, Permiso permiso) {
         return (autenticacion, peticion) -> {
             if (!(autenticacion.get() instanceof ActorAutenticado actor) || !actor.isAuthenticated()) {
                 return new AuthorizationDecision(false);
@@ -168,7 +172,7 @@ public class SeguridadConfig {
                 return new AuthorizationDecision(false);
             }
             try {
-                autorizacion.exigirPermiso(actor.getPrincipal(), Permiso.AUDITORIA_VER);
+                autorizacion.exigirPermiso(actor.getPrincipal(), permiso);
                 return new AuthorizationDecision(true);
             } catch (AccesoDenegadoException e) {
                 return new AuthorizationDecision(false);
