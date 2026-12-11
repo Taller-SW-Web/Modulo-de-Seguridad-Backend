@@ -44,8 +44,8 @@ SELECT v.client_id, v.scope
     ('modulo-chatbot',     'ventas:pagos:webhook'),    -- 23-nov, #108
     ('modulo-chatbot',     'ventas:pedidos:anular'),   -- 23-nov, #108
     ('modulo-retail',      'ventas:pedidos:crear'),
-    -- Conservadas por decisión del 21-nov (docs #109): se suspende su revocación mientras G5
-    -- confirma el uso. El contrato de G5 las reserva a modulo-postventa y modulo-despacho.
+    -- Confirmadas para pickup (docs #109): GET /api/v1/pedidos/pickup y
+    -- POST /api/v1/pedidos/{pedidoId}/entrega-pickup.
     ('modulo-retail',      'ventas:pedidos:consultar'),
     ('modulo-retail',      'ventas:pedidos:estado'),
     ('modulo-despacho',    'ventas:pedidos:estado'),
@@ -103,7 +103,7 @@ ON CONFLICT (client_id, scope) DO NOTHING;
 -- G5 eligió el token del cliente para devoluciones, reclamos y evidencias (G5 #67, opción A,
 -- 22-nov), así que los canales no necesitan token de servicio para esas operaciones.
 
--- ventas:pedidos:consultar y ventas:pedidos:estado para modulo-retail están en la base sin
--- respaldo del dueño (Q2 del 10-nov). Desde el 21-nov (docs #109) se conservan y figuran en el
--- INSERT mientras G5 confirma su uso; si G5 no lo confirma, se revocan desde el módulo de
--- configuración y se quitan de aquí.
+-- ventas:pedidos:consultar y ventas:pedidos:estado para modulo-retail: el 10-nov estaban en la
+-- base sin acuerdo registrado. Docs #109 las confirma para pickup (GET /api/v1/pedidos/pickup y
+-- POST /api/v1/pedidos/{pedidoId}/entrega-pickup), así que quedan vigentes y sin revocación.
+-- Pendiente con G5: si el token técnico de Retail puede consultar GET /api/v1/pedidos/{pedidoId}.
