@@ -26,8 +26,9 @@
 -- cupones:operaciones:leer e inventario:reservas:estado:leer, que define G6 en su
 -- propuesta de operaciones de cupones H5. Con ellos (y los dos de incidencias de Retail, #101) el archivo tiene 37 scopes.
 -- ventas:pedidos:evidencia-cupon:leer NO entra: falta la aprobación de G5, dueño de api-ventas.
--- Ya estaban en la base desplegada desde el 23-nov (David los aplicó a mano). El módulo de
--- configuración no los registra: GET /api/v2/scopes solo lista el catálogo, no lo modifica.
+-- Ya estaban en la base desplegada desde el 23-nov (David los aplicó a mano). Desde el panel,
+-- GET /api/v2/scopes lista el catálogo y POST /api/v2/scopes registra un scope nuevo (backend
+-- #102); este archivo sigue siendo la referencia versionada del catálogo.
 -- ============================================================================
 
 INSERT INTO scope (codigo, audiencia, descripcion) VALUES
