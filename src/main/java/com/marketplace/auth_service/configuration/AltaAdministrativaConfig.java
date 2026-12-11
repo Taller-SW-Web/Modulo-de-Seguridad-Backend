@@ -36,7 +36,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 public class AltaAdministrativaConfig {
 
     @Bean
-    CuentasPersonalPort cuentasPersonalPort(UsuarioJpaRepository usuarios) {
+    CuentasPersonalJpaAdapter cuentasPersonalPort(UsuarioJpaRepository usuarios) {
         return new CuentasPersonalJpaAdapter(usuarios);
     }
 
