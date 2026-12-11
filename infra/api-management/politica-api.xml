@@ -1,16 +1,45 @@
 <!--
-  Política de la API «g7-seguridad» en Azure API Management (FEAT-19-T3, ADR-010).
+  Política de la API «g7-seguridad» en Azure API Management (FEAT-19, ADR-010).
 
   Acceso:  la API exige clave de suscripción (subscriptionRequired en main.bicep).
            Sin clave, la pasarela responde 401 y la petición no llega a Render.
-  Límite:  30 peticiones por minuto por suscripción. La 31 responde 429 con Retry-After.
+           Cada módulo tiene su propia suscripción: la clave identifica al módulo,
+           no a la persona, y no reemplaza al token.
+  CORS:    los mismos orígenes que G7_CORS_ORIGENES del backend. Va primero para que
+           la petición previa del navegador (OPTIONS, sin clave) se responda aquí y no
+           termine en 401. Un origen nuevo se agrega aquí Y en G7_CORS_ORIGENES: el
+           backend también revisa el origen.
+  Límite:  300 peticiones por minuto por suscripción, es decir, por módulo. La 301
+           responde 429 con Retry-After.
   Tokens:  la cabecera Authorization pasa sin cambios. El backend de G7 sigue
            validando el token, el scope y el permiso; la pasarela no lo reemplaza.
 -->
 <policies>
   <inbound>
+    <cors allow-credentials="false">
+      <allowed-origins>
+        <origin>https://g7-seguridad-spa.onrender.com</origin>
+      </allowed-origins>
+      <allowed-methods preflight-result-max-age="600">
+        <method>GET</method>
+        <method>POST</method>
+        <method>PATCH</method>
+        <method>PUT</method>
+        <method>DELETE</method>
+      </allowed-methods>
+      <allowed-headers>
+        <header>Authorization</header>
+        <header>Content-Type</header>
+        <header>Accept</header>
+        <header>Ocp-Apim-Subscription-Key</header>
+      </allowed-headers>
+      <expose-headers>
+        <header>Retry-After</header>
+        <header>Location</header>
+      </expose-headers>
+    </cors>
     <base />
-    <rate-limit calls="30" renewal-period="60" />
+    <rate-limit calls="300" renewal-period="60" />
     <!-- La clave identifica al consumidor ante la pasarela; el backend no la necesita. -->
     <set-header name="Ocp-Apim-Subscription-Key" exists-action="delete" />
     <set-header name="X-G7-Pasarela" exists-action="override">

@@ -12,11 +12,14 @@ import com.marketplace.auth_service.auditoria.adapter.out.persistence.OutboxJpaA
 import com.marketplace.auth_service.auditoria.adapter.out.persistence.repository.OutboxJpaRepository;
 import com.marketplace.auth_service.auditoria.adapter.out.transaccion.TareasTrasCommitSpring;
 import com.marketplace.auth_service.auditoria.application.port.in.AuditoriaPort;
+import com.marketplace.auth_service.auditoria.application.port.in.ConsultaAuditoriaPort;
 import com.marketplace.auth_service.auditoria.application.port.out.AuditoriaPersistenciaPort;
 import com.marketplace.auth_service.auditoria.application.port.out.CifradoMensajesPort;
+import com.marketplace.auth_service.auditoria.application.port.out.ConsultaAuditoriaPersistenciaPort;
 import com.marketplace.auth_service.auditoria.application.port.out.OutboxPort;
 import com.marketplace.auth_service.auditoria.application.port.out.ReintentoAuditoriaPort;
 import com.marketplace.auth_service.auditoria.application.service.AuditoriaService;
+import com.marketplace.auth_service.auditoria.application.service.ConsultaAuditoriaService;
 import com.marketplace.auth_service.auditoria.application.service.MensajeriaService;
 import java.time.Clock;
 import java.util.Base64;
@@ -45,6 +48,12 @@ public class AuditoriaConfig {
                                 ReintentoAuditoriaPort reintentos) {
         return new AuditoriaTransaccional(
                 new AuditoriaService(persistencia, new TareasTrasCommitSpring(transacciones), reintentos));
+    }
+
+    @Bean
+    ConsultaAuditoriaPort consultaAuditoriaPort(ConsultaAuditoriaPersistenciaPort persistencia,
+                                              AuditoriaPort auditoria, ObjectProvider<Clock> reloj) {
+        return new ConsultaAuditoriaService(persistencia, auditoria, reloj.getIfAvailable(Clock::systemUTC));
     }
 
     @Bean

@@ -3,7 +3,8 @@
 **Dueño:** Sergio (PO). **Decisión:** ADR-010 del repo de documentación: Azure
 API Management en plan Consumption, con Azure for Students.
 
-**Estado al 10-nov-2026: desplegado y probado.**
+**Estado:** desplegado y probado el 10-nov-2026. Desde el H6 (dic-2026) es la
+entrada recomendada para los seis módulos, con una clave por cliente técnico.
 
 | Dato | Valor |
 |---|---|
@@ -18,18 +19,18 @@ canal privado. La evidencia está en `docs/evidencia/h5/FEAT-19.md` del repo de
 documentación.
 
 La pasarela es una segunda entrada a la misma API. La URL directa
-(`https://g7-auth-service.onrender.com/api/v1`) sigue funcionando y ningún
-módulo está obligado a cambiar.
+(`https://g7-auth-service.onrender.com/api/v1`) **sigue funcionando y no se
+apaga**: es el respaldo si la pasarela falla. Ver «Módulos por la pasarela».
 
 ## Archivos
 
 | Archivo | Para qué |
 |---|---|
-| `main.bicep` | Crea la instancia, importa la API, aplica la política y crea una suscripción de demostración |
-| `politica-api.xml` | Clave de suscripción obligatoria y límite de 30 peticiones por minuto |
-| `openapi-apim.json` | Las 15 operaciones que se publican, en OpenAPI 3.0. **Generado**: no se edita a mano |
+| `main.bicep` | Crea la instancia, importa la API, aplica la política y crea una suscripción por módulo y una de demostración |
+| `politica-api.xml` | Clave de suscripción obligatoria, CORS para la SPA de G7 y límite de 300 peticiones por minuto por suscripción |
+| `openapi-apim.json` | Las 20 operaciones que se publican (integración, sesión, registro y recuperación de clientes de G1, y alta de dirección del checkout), en OpenAPI 3.0. **Generado**: no se edita a mano |
 | `generar_openapi_apim.py` | Regenera el archivo anterior desde el contrato del repo de documentación |
-| `probar_pasarela.py` | Comprueba equivalencia, acceso y límite, y escribe la tabla de evidencia |
+| `probar_pasarela.py` | Comprueba equivalencia, acceso, CORS y límite, y escribe la tabla de evidencia |
 
 ## FEAT-19-T2 — publicar
 
@@ -90,19 +91,31 @@ directa. Lo comprueba la primera tabla de `probar_pasarela.py`.
 ## FEAT-19-T3 — seguridad, límite y monitoreo
 
 1. Ejecuta la comprobación. Tarda algo más de un minuto, porque espera una
-   ventana limpia antes de la ráfaga:
+   ventana limpia antes de la ráfaga. Usa la clave de demostración, no la de un
+   módulo: la ráfaga gasta su minuto de límite.
 
    ```bash
-   python infra/api-management/probar_pasarela.py --rafaga 40
+   python infra/api-management/probar_pasarela.py
    ```
 
-   Debe terminar con código 0: rutas iguales, `401` sin clave y, de 40
-   peticiones, como mucho 30 con `200` y el resto con `429`.
+   Debe terminar con código 0:
+   - rutas iguales y `401` sin clave;
+   - la petición previa de CORS desde la SPA de G7 responde `2xx` y permite su
+     origen, `POST` y las cabeceras `Content-Type` y `Ocp-Apim-Subscription-Key`;
+     la de otro origen no recibe permiso;
+   - dentro de la cuota, las 10 primeras peticiones de la ventana responden `200`;
+   - de 320 peticiones, entre 240 y 375 con `200` (80 % de la cuota, por el
+     contador aproximado que se explica abajo) y el resto con `429`, todas con
+     `Retry-After`. Una cuota menor, como la de 30/min de H5, hace fallar la
+     prueba aunque responda `429`. La ráfaga va en paralelo para que quepa en el
+     minuto.
 
-   En el plan Consumption el contador de `rate-limit` es aproximado: el 10-nov
-   cortó en la petición 27, no en la 31. Microsoft advierte que, por la
+   En el plan Consumption el contador de `rate-limit` es aproximado: el 10-nov,
+   con límite de 30, cortó en la petición 27. Microsoft advierte que, por la
    arquitectura distribuida de la pasarela, el límite nunca es del todo exacto.
-   La prueba acepta cualquier corte en 30 o menos.
+   El 10-dic, con 300, cortó en 264. Por eso la prueba acepta desde el 80 % de
+   la cuota (`--tolerancia 0.8`), pero no un límite muy distinto: con la
+   política de 30/min se aceptaron 38 y la prueba falla.
 
 2. Abre el recurso en el portal de Azure, sección **Métricas**, métrica
    **Requests**, y divide por código de respuesta. Debe verse el tráfico de la
@@ -114,10 +127,95 @@ directa. Lo comprueba la primera tabla de `probar_pasarela.py`.
 
 4. Al terminar: `unset G7_PASARELA_CLAVE`.
 
+## Módulos por la pasarela (H6)
+
+El profesor pidió que la integración con los demás módulos sea real. La
+pasarela pasa de demostración a entrada recomendada, sin quitar la directa.
+
+### Qué cambia para un módulo
+
+| Antes | Por la pasarela |
+|---|---|
+| `https://g7-auth-service.onrender.com/api/v1` | `https://g7-seguridad-apim.azure-api.net/seguridad/v1` |
+| Sin cabecera extra | `Ocp-Apim-Subscription-Key: <clave del módulo>` en cada petición |
+
+Nada más: rutas, cuerpos, tokens, scopes y el `iss` de los tokens son los
+mismos. Si validan tokens con JWKS, también leen el JWKS por la pasarela (o
+directo; las claves son las mismas). La pasarela publica solo las 19
+operaciones de integración, sesión, y registro y recuperación de clientes (`openapi-apim.json`); las de
+administración siguen solo en la URL directa.
+
+### Reglas
+
+- **Una clave por cliente técnico**, con el mismo nombre que su `client_id`
+  (`modulo-marketplace`, `modulo-ventas`, …). Así Azure Monitor muestra el
+  tráfico de cada módulo por separado.
+- **La clave no es un secreto fuerte.** Identifica al módulo ante la pasarela;
+  la seguridad sigue en el token, el scope y el permiso, que valida el backend.
+  Va en variables de entorno del servidor del módulo, no en el repositorio. Si
+  un módulo la pone en su frontend, queda visible en el navegador y se acepta
+  así; si se filtra, se regenera.
+- **Límite: 300 peticiones por minuto por módulo.** La 301 recibe `429` con
+  `Retry-After`; el módulo debe esperar ese tiempo y reintentar.
+- **Respaldo:** si la pasarela responde `5xx` o no responde, el módulo puede
+  volver a la URL directa cambiando solo la URL base y quitando la cabecera.
+  Conviene dejar las dos URL en configuración.
+- **CORS:** solo para módulos que llamen desde el navegador. Hoy está acordado
+  solo el origen de la SPA de G7. Un origen nuevo se agrega en
+  `politica-api.xml` **y** en `G7_CORS_ORIGENES` de Render: el backend también
+  revisa el origen. Las llamadas de servidor a servidor no usan CORS.
+
+### Crear las suscripciones y entregar las claves
+
+`main.bicep` crea una suscripción por cada nombre del parámetro `modulos`.
+Para aplicar el cambio sobre la instancia existente basta con repetir el paso 3
+de T2 (el despliegue es idempotente: actualiza la política y agrega las
+suscripciones que falten).
+
+Para leer la clave de un módulo:
+
+```bash
+az rest --method post --query primaryKey --output tsv --url \
+  "https://management.azure.com/subscriptions/<id de suscripción>/resourceGroups/g7-seguridad/providers/Microsoft.ApiManagement/service/g7-seguridad-apim/subscriptions/modulo-marketplace/listSecrets?api-version=2022-08-01"
+```
+
+Se entrega al líder del módulo por canal privado, nunca en un issue ni en la
+evidencia. Para revocarla, `regenerarPrimaryKey` sobre la misma suscripción.
+
+### Costo y crédito
+
+La pasarela depende de la suscripción Azure for Students de Sergio:
+
+- **Llamadas:** el plan Consumption incluye un millón de llamadas al mes sin
+  costo por suscripción de Azure. Al 2-dic-2026 el gasto del mes del grupo
+  `g7-seguridad` era 0 USD. Seis módulos con tráfico de clase no se acercan al
+  millón: haría falta un promedio de unas 23 llamadas por minuto, día y noche,
+  todo el mes.
+- **Crédito:** Azure for Students da 100 USD por 12 meses y no cobra a
+  tarjeta: si el crédito se acaba, Azure deshabilita los recursos, no factura.
+  Por eso existe el respaldo directo.
+- **Application Insights** (`g7-seguridad-insights`, sobre el workspace
+  `g7-seguridad-logs`) recibe el 100 % de las peticiones de la pasarela. Los
+  primeros 5 GB al mes son gratis y el workspace tiene un tope diario de
+  0,15 GB, así que no puede cobrar. No agregar otros recursos de pago al grupo.
+  Panel y consultas: `observabilidad/README.md`.
+- **Vigilancia:** revisar una vez por semana el gasto del grupo:
+
+  ```bash
+  az rest --method post --url "https://management.azure.com/subscriptions/<id de suscripción>/providers/Microsoft.CostManagement/query?api-version=2023-11-01" \
+    --body '{"type":"ActualCost","timeframe":"MonthToDate","dataset":{"granularity":"None","aggregation":{"c":{"name":"PreTaxCost","function":"Sum"}},"grouping":[{"type":"Dimension","name":"ResourceGroupName"}]}}' \
+    --query properties.rows
+  ```
+
+  El saldo del crédito se ve en el portal, en **Education → Overview**.
+- **Un solo dueño:** solo la cuenta de Sergio administra la instancia y escribir
+  pide MFA. Si Sergio no está disponible, los módulos usan la URL directa.
+
 ## Apagar o borrar
 
-La pasarela no tiene costo fijo. Para quitarla del todo, con lo que la URL de
-la pasarela deja de responder y la directa sigue igual:
+La pasarela no tiene costo fijo. Antes de borrarla, avisar a los módulos para
+que vuelvan a la URL directa. Para quitarla del todo, con lo que la URL de la
+pasarela deja de responder y la directa sigue igual:
 
 ```bash
 az group delete --name g7-seguridad --yes

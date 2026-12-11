@@ -12,19 +12,25 @@ import com.marketplace.auth_service.usuario.application.port.out.CorreoActivacio
 import com.marketplace.auth_service.usuario.application.port.out.CuentasPersonalPort;
 import com.marketplace.auth_service.usuario.application.port.out.EfectosAltaPersonalPort;
 import com.marketplace.auth_service.usuario.domain.exception.VerificacionNoDisponibleException;
+import com.marketplace.auth_service.usuario.domain.model.CanalOrigen;
+import com.marketplace.auth_service.usuario.domain.model.CuentaPendiente;
 import com.marketplace.auth_service.usuario.domain.model.CuentaPersonalNueva;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
-/** FEAT-13-T1 (SPEC-03 RF-03.1, RF-03.4): orden del alta, reversión y auditoría, sin base de datos. */
+/**
+ * FEAT-13-T1 (SPEC-03 RF-03.1, RF-03.4) y H6-EVA-01 (reemisión del enlace): orden del alta, reversión y
+ * auditoría, sin base de datos.
+ */
 class AltaPersonalServiceTest {
 
     private static final Instant AHORA = Instant.parse("2026-11-12T15:00:00Z");
@@ -36,12 +42,20 @@ class AltaPersonalServiceTest {
     private boolean colaCaida;
     private boolean revertida;
     private CuentaPersonalNueva creada;
+    /** Cuenta de personal pendiente y sin términos con ese correo, o null si no la hay. */
+    private CuentaPendiente reemitible;
+    private String enlaceA;
+    private boolean soloCliente;
 
     private final CuentasPersonalPort cuentas = new CuentasPersonalPort() {
         @Override public boolean crear(CuentaPersonalNueva cuenta) {
             pasos.add("crear");
             creada = cuenta;
             return correoLibre;
+        }
+        @Override public Optional<CuentaPendiente> bloquearReemitible(String correoNormalizado) {
+            pasos.add("reemitible");
+            return Optional.ofNullable(reemitible).filter(c -> c.correo().equals(correoNormalizado));
         }
         @Override public boolean bloquearSinActivar(UUID usuarioId) { throw new AssertionError(); }
         @Override public void activar(UUID usuarioId, String versionTerminos, Instant ahora) { throw new AssertionError(); }
@@ -55,9 +69,13 @@ class AltaPersonalServiceTest {
             return resultado;
         }
         @Override public boolean puedeCrear(UUID actor) { pasos.add("permiso"); return permiso; }
+        @Override public boolean esSoloCliente(UUID usuarioId) { return soloCliente; }
         @Override public void asignarRolInicial(UUID usuarioId, Rol rol) { pasos.add("rol:" + rol); }
         @Override public void auditarCreacion(UUID usuarioId, Rol rol, ActorUsuario actor, ContextoPeticion c, Instant a) {
             pasos.add("auditar");
+        }
+        @Override public void auditarReemision(UUID usuarioId, ActorUsuario actor, ContextoPeticion c, Instant a) {
+            pasos.add("auditar-reemision:" + usuarioId);
         }
         @Override public void auditarRechazo(String motivo, ActorUsuario actor, ContextoPeticion c, Instant a) {
             pasos.add("rechazo:" + motivo);
@@ -67,6 +85,7 @@ class AltaPersonalServiceTest {
 
     private final CorreoActivacionPort correo = (usuarioId, direccion, nombres) -> {
         pasos.add("enlace");
+        enlaceA = usuarioId + "|" + direccion + "|" + nombres;
         if (colaCaida) throw new VerificacionNoDisponibleException(new IllegalStateException());
     };
 
@@ -83,7 +102,7 @@ class AltaPersonalServiceTest {
         var resultado = crear(Rol.GESTOR_COMERCIAL);
 
         assertThat(resultado).isEqualTo(new ResultadoAltaPersonal.Creada(creada.id()));
-        assertThat(pasos).containsExactly("tx", "permiso", "crear", "rol:GESTOR_COMERCIAL", "auditar", "enlace");
+        assertThat(pasos).containsExactly("tx", "permiso", "reemitible", "crear", "rol:GESTOR_COMERCIAL", "auditar", "enlace");
         assertThat(revertida).isFalse();
         assertThat(creada.correo()).isEqualTo("gina@ejemplo.com");
         assertThat(creada.creadaEn()).isEqualTo(AHORA);
@@ -92,14 +111,14 @@ class AltaPersonalServiceTest {
     @Test
     void sinRolNoAsignaNinguno() {
         assertThat(crear(null)).isInstanceOf(ResultadoAltaPersonal.Creada.class);
-        assertThat(pasos).containsExactly("tx", "permiso", "crear", "auditar", "enlace");
+        assertThat(pasos).containsExactly("tx", "permiso", "reemitible", "crear", "auditar", "enlace");
     }
 
     @Test
     void correoExistenteRevierteSinRolNiEnlaceYSeAuditaAparte() {
         correoLibre = false;
         assertThat(crear(Rol.VENDEDOR)).isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
-        assertThat(pasos).containsExactly("tx", "permiso", "crear", "rechazo:CORREO_NO_DISPONIBLE");
+        assertThat(pasos).containsExactly("tx", "permiso", "reemitible", "crear", "rechazo:CORREO_NO_DISPONIBLE");
         assertThat(revertida).isTrue();
     }
 
@@ -130,5 +149,49 @@ class AltaPersonalServiceTest {
     void nuncaCreaClientes() {
         assertThatThrownBy(() -> new SolicitudAltaPersonal("c@ejemplo.com", "C", "C", Rol.CLIENTE))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void unaCuentaDePersonalSinActivarRecibeUnEnlaceNuevoConSusMismosDatos() {
+        var existente = new CuentaPendiente(UUID.randomUUID(), "gina@ejemplo.com", "Georgina", CanalOrigen.WEB);
+        reemitible = existente;
+
+        var resultado = crear(Rol.ADMIN_SISTEMA);
+
+        assertThat(resultado).isEqualTo(new ResultadoAltaPersonal.Reemitida(existente.id()));
+        // No crea otra cuenta, no toca el rol y el correo va con los datos de la cuenta, no con los del pedido.
+        assertThat(pasos).containsExactly("tx", "permiso", "reemitible", "auditar-reemision:" + existente.id(), "enlace");
+        assertThat(creada).isNull();
+        assertThat(enlaceA).isEqualTo(existente.id() + "|gina@ejemplo.com|Georgina");
+        assertThat(revertida).isFalse();
+    }
+
+    @Test
+    void unClienteSinActivarNoSeReemiteYResponde409() {
+        reemitible = new CuentaPendiente(UUID.randomUUID(), "gina@ejemplo.com", "Gina", CanalOrigen.RETAIL);
+        soloCliente = true;
+        correoLibre = false;
+
+        assertThat(crear(Rol.VENDEDOR)).isEqualTo(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
+        assertThat(pasos).containsExactly("tx", "permiso", "reemitible", "crear", "rechazo:CORREO_NO_DISPONIBLE");
+        assertThat(revertida).isTrue();
+    }
+
+    @Test
+    void laReemisionSeRevierteSiNoSePuedeEncolarElEnlace() {
+        reemitible = new CuentaPendiente(UUID.randomUUID(), "gina@ejemplo.com", "Gina", CanalOrigen.WEB);
+        colaCaida = true;
+
+        assertThatThrownBy(() -> crear(Rol.VENDEDOR)).isInstanceOf(VerificacionNoDisponibleException.class);
+        assertThat(pasos).endsWith("enlace", "rechazo:NO_DISPONIBLE");
+    }
+
+    @Test
+    void sinPermisoNiSiquieraBuscaLaCuentaReemitible() {
+        reemitible = new CuentaPendiente(UUID.randomUUID(), "gina@ejemplo.com", "Gina", CanalOrigen.WEB);
+        permiso = false;
+
+        assertThat(crear(Rol.VENDEDOR)).isEqualTo(ResultadoAltaPersonal.Rechazo.SIN_PERMISO);
+        assertThat(pasos).containsExactly("tx", "permiso", "denegado");
     }
 }

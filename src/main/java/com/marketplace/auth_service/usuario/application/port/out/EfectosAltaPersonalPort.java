@@ -18,6 +18,12 @@ public interface EfectosAltaPersonalPort {
     boolean puedeCrear(UUID actor);
 
     /**
+     * La cuenta tiene {@code CLIENTE} como único rol, así que no es de personal y su enlace no se reemite por
+     * el alta administrativa. Una cuenta sin rol (ESC-03.6) o con algún rol de personal sí lo es.
+     */
+    boolean esSoloCliente(UUID usuarioId);
+
+    /**
      * Rol inicial de la cuenta recién creada, sin revocar sesiones (no tiene) ni publicar
      * {@code usuario.roles_cambiados}: la cuenta se anuncia con {@code usuario.creado} al activarse.
      */
@@ -25,6 +31,12 @@ public interface EfectosAltaPersonalPort {
 
     /** {@code USUARIO_CREADO} crítico, en la transacción del alta (RF-03.4, RF-12.6). */
     void auditarCreacion(UUID usuarioId, Rol rol, ActorUsuario actor, ContextoPeticion contexto, Instant ahora);
+
+    /**
+     * {@code USUARIO_CREADO} crítico con {@code reemision: true}: el alta reenvió el enlace a una cuenta de
+     * personal todavía sin activar (H6-EVA-01). El catálogo no tiene una acción propia para esto.
+     */
+    void auditarReemision(UUID usuarioId, ActorUsuario actor, ContextoPeticion contexto, Instant ahora);
 
     /** {@code USUARIO_CREADO} fallido, con el actor pero sin identificar la cuenta existente. */
     void auditarRechazo(String motivo, ActorUsuario actor, ContextoPeticion contexto, Instant ahora);
