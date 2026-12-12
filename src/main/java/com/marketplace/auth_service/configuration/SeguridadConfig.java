@@ -1,5 +1,6 @@
 package com.marketplace.auth_service.configuration;
 
+import com.marketplace.auth_service.shared.adapter.web.CapturaLlamante;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.marketplace.auth_service.autorizacion.application.port.in.AutorizacionPort;
 import com.marketplace.auth_service.autorizacion.domain.exception.AccesoDenegadoException;
@@ -27,6 +28,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 import java.time.Clock;
@@ -130,7 +132,11 @@ public class SeguridadConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/password/politica").permitAll()
                         .requestMatchers(HttpMethod.GET, SALUD).permitAll()
                         .requestMatchers(HttpMethod.POST, TOKEN_SERVICIO).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auditoria").access(puedeConsultarAuditoria(autorizacion))
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auditoria").access(permisoVigente(autorizacion, Permiso.AUDITORIA_VER))
+                        .requestMatchers(HttpMethod.POST, "/api/v1/usuarios/clientes")
+                            .access(permisoVigente(autorizacion, Permiso.CLIENTE_REGISTRAR))
+                        .requestMatchers(HttpMethod.POST, "/api/v1/usuarios/busqueda-documento")
+                            .access(permisoVigente(autorizacion, Permiso.CLIENTE_BUSCAR))
                         .requestMatchers(HttpMethod.POST, INTROSPECCION)
                             .access(ReglasIntegracion.soloServicio(ScopeServicio.TOKENS_INTROSPECCION))
                         .requestMatchers(HttpMethod.GET, ROLES, PERMISOS)
@@ -149,12 +155,14 @@ public class SeguridadConfig {
                         .accessDeniedHandler(respuestas))
                 .exceptionHandling(errores -> errores
                         .authenticationEntryPoint(respuestas)
-                        .accessDeniedHandler(respuestas));
+                        .accessDeniedHandler(respuestas))
+                // Registro de peticiones: anota quién llama apenas se valida el token (docs/operacion/LOGS.md).
+                .addFilterAfter(new CapturaLlamante(), BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 
-    private static AuthorizationManager<RequestAuthorizationContext> puedeConsultarAuditoria(
-            ObjectProvider<AutorizacionPort> proveedor) {
+    private static AuthorizationManager<RequestAuthorizationContext> permisoVigente(
+            ObjectProvider<AutorizacionPort> proveedor, Permiso permiso) {
         return (autenticacion, peticion) -> {
             if (!(autenticacion.get() instanceof ActorAutenticado actor) || !actor.isAuthenticated()) {
                 return new AuthorizationDecision(false);
@@ -164,7 +172,7 @@ public class SeguridadConfig {
                 return new AuthorizationDecision(false);
             }
             try {
-                autorizacion.exigirPermiso(actor.getPrincipal(), Permiso.AUDITORIA_VER);
+                autorizacion.exigirPermiso(actor.getPrincipal(), permiso);
                 return new AuthorizationDecision(true);
             } catch (AccesoDenegadoException e) {
                 return new AuthorizationDecision(false);

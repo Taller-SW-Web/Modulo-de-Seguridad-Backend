@@ -33,7 +33,9 @@ class UsuarioConfigurationTest {
             .withBean(BajaReactivacionPort.class,()->mock(BajaReactivacionPort.class))
             // FEAT-13: el alta y la activación se cablean en AltaAdministrativaConfig.
             .withBean(AltaPersonalPort.class,()->mock(AltaPersonalPort.class))
-            .withBean(ActivacionCuentaPort.class,()->mock(ActivacionCuentaPort.class));
+            .withBean(ActivacionCuentaPort.class,()->mock(ActivacionCuentaPort.class))
+            // DAV-03: el controlador de Retail recibe su puerto desde ClientesRetailConfig.
+            .withBean(ClientesRetailPort.class,()->mock(ClientesRetailPort.class));
     @Test void unSoloBeanPorPuertoYUnicoCuentasPortDecoradoConEscaneoReal() {
         runner.run(c->{
             assertThat(c).hasNotFailed().hasSingleBean(CuentasPort.class)

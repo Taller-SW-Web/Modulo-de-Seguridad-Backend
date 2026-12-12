@@ -1,0 +1,11 @@
+// titulo: ¿Qué usa cada módulo?
+// descripcion: Operaciones del contrato que llama cada módulo (nombre del operationId), con su código de respuesta.
+// grafico: table
+requests
+| where timestamp > ago(7d)
+| extend modulo = iff(isempty(tostring(customDimensions['Subscription Name'])), '(sin clave)', tostring(customDimensions['Subscription Name']))
+| extend Operacion = tostring(customDimensions['Operation Name'])
+| summarize Llamadas = count(), Errores = countif(toint(resultCode) >= 400),
+    ['p95 (ms)'] = round(percentile(duration, 95), 0)
+    by Modulo = modulo, Operacion
+| order by Modulo asc, Llamadas desc
