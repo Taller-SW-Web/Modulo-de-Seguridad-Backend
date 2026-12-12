@@ -145,11 +145,11 @@ class ClientesServicioPostgresTest {
         assertThat(despacho.codigosScopes()).containsExactly("direcciones:leer", "productos:fisicos:leer",
                 "usuarios:leer", "ventas:pedidos:estado");
         assertThat(despacho.audiencias()).containsExactly("api-productos", "api-seguridad", "api-ventas");
-        assertThat(clientes.buscar("modulo-marketplace").orElseThrow().codigosScopes())
-                .as("G6 permite catálogo, precios y disponibilidad a Marketplace (OpenAPI 0.6.0-rc.3)")
-                .contains("catalogo:leer", "precios:leer", "inventario:disponibilidad:leer")
-                .as("promociones:leer no está aprobado para Marketplace en la matriz")
-                .doesNotContain("promociones:leer");
+        ClienteServicio marketplace = clientes.buscar("modulo-marketplace").orElseThrow();
+        assertThat(marketplace.codigosScopes())
+                .as("G6 permite catálogo, precios, disponibilidad y promociones a Marketplace (OpenAPI 0.7.0-rc.3)")
+                .contains("catalogo:leer", "precios:leer", "inventario:disponibilidad:leer", "promociones:leer");
+        assertThat(marketplace.audiencias()).contains("api-productos");
     }
 
     @Test

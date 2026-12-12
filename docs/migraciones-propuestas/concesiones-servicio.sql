@@ -51,6 +51,7 @@ SELECT v.client_id, v.scope
     ('modulo-marketplace', 'catalogo:leer'),
     ('modulo-marketplace', 'precios:leer'),
     ('modulo-marketplace', 'inventario:disponibilidad:leer'),
+    ('modulo-marketplace', 'promociones:leer'),
     ('modulo-chatbot',     'catalogo:leer'),
     ('modulo-chatbot',     'precios:leer'),
     ('modulo-chatbot',     'promociones:leer'),
@@ -94,3 +95,7 @@ ON CONFLICT (client_id, scope) DO NOTHING;
 -- ventas:pedidos:consultar y ventas:pedidos:estado para modulo-retail. El contrato de
 -- G5 reserva la primera a modulo-postventa y la segunda a modulo-despacho. Quedan en
 -- la base hasta que G5 las confirme o se revoquen desde el módulo de configuración.
+--
+-- promociones:leer para modulo-marketplace: aprobado por el PO el 8-dic (docs #142);
+-- G6 incluye al cliente en GET /promociones (OpenAPI 0.7.0-rc.3). Uso: listado de
+-- promociones vigentes en el checkout de Marketplace (G1 #298).
