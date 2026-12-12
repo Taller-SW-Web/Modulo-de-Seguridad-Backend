@@ -1,0 +1,18 @@
+// titulo: ¿Qué módulos usan la pasarela?
+// descripcion: Una fila por clave de suscripción (= módulo): llamadas, errores y primera y última llamada. «(sin clave)» son peticiones rechazadas por no enviar la cabecera.
+// grafico: table
+requests
+| where timestamp > ago(7d)
+| extend modulo = iff(isempty(tostring(customDimensions['Subscription Name'])), '(sin clave)', tostring(customDimensions['Subscription Name']))
+| extend grupo = case(modulo == 'modulo-marketplace', 'G1', modulo == 'modulo-despacho', 'G2',
+    modulo == 'modulo-chatbot', 'G3', modulo == 'modulo-retail', 'G4',
+    modulo in ('modulo-ventas', 'modulo-postventa'), 'G5',
+    modulo in ('modulo-productos', 'promotions-svc'), 'G6', '—')
+| summarize Llamadas = count(),
+    Correctas = countif(toint(resultCode) < 400),
+    ['Errores 4xx'] = countif(toint(resultCode) between (400 .. 499)),
+    ['Errores 5xx'] = countif(toint(resultCode) >= 500),
+    Primera = min(timestamp), Ultima = max(timestamp)
+    by Grupo = grupo, Modulo = modulo
+| extend ['% éxito'] = round(100.0 * Correctas / Llamadas, 1)
+| order by Llamadas desc

@@ -1,0 +1,9 @@
+// titulo: Protecciones de la pasarela en acción
+// descripcion: Peticiones que frenó la propia pasarela: sin clave (401) y por límite (429), por hora y módulo. No llegan al backend.
+// grafico: timechart
+requests
+| where timestamp > ago(7d)
+| extend modulo = iff(isempty(tostring(customDimensions['Subscription Name'])), '(sin clave)', tostring(customDimensions['Subscription Name']))
+| where (resultCode == '401' and modulo == '(sin clave)') or resultCode == '429'
+| extend Motivo = iff(resultCode == '429', strcat('429 límite · ', modulo), '401 sin clave')
+| summarize Rechazadas = count() by bin(timestamp, 1h), Motivo

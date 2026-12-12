@@ -1,0 +1,16 @@
+// titulo: Claves entregadas y su uso
+// descripcion: Las 8 claves por módulo, con las llamadas de cada una. Las que quedan en 0 todavía no se integraron.
+// grafico: table
+let claves = datatable(Grupo: string, Modulo: string) [
+    'G1', 'modulo-marketplace', 'G2', 'modulo-despacho', 'G3', 'modulo-chatbot',
+    'G4', 'modulo-retail', 'G5', 'modulo-ventas', 'G5', 'modulo-postventa',
+    'G6', 'modulo-productos', 'G6', 'promotions-svc'];
+let uso = requests
+    | where timestamp > ago(7d)
+    | extend modulo = iff(isempty(tostring(customDimensions['Subscription Name'])), '(sin clave)', tostring(customDimensions['Subscription Name']))
+    | summarize Llamadas = count(), Ultima = max(timestamp) by Modulo = modulo;
+claves
+| join kind = leftouter uso on Modulo
+| project Grupo, Modulo, Llamadas = coalesce(Llamadas, 0), Ultima,
+    Estado = iff(coalesce(Llamadas, 0) > 0, 'Integrado', 'Sin tráfico')
+| order by Grupo asc, Modulo asc

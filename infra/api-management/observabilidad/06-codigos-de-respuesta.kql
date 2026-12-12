@@ -1,0 +1,16 @@
+// titulo: Códigos de respuesta
+// descripcion: Cuántas respuestas de cada código y qué significan. 401 sin módulo = falta la clave; 429 = superó el límite por minuto.
+// grafico: barchart
+requests
+| where timestamp > ago(7d)
+| extend modulo = iff(isempty(tostring(customDimensions['Subscription Name'])), '(sin clave)', tostring(customDimensions['Subscription Name']))
+| extend Significado = case(
+    resultCode == '401' and modulo == '(sin clave)', '401 sin clave de la pasarela',
+    resultCode == '401', '401 token o credencial inválidos',
+    resultCode == '403', '403 sin scope o permiso',
+    resultCode == '429', '429 límite por minuto superado',
+    toint(resultCode) >= 500, strcat(resultCode, ' error del servidor'),
+    toint(resultCode) < 400, strcat(resultCode, ' correcta'),
+    strcat(resultCode, ' otro error del cliente'))
+| summarize Llamadas = count() by Significado
+| order by Llamadas desc

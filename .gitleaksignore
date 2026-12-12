@@ -1,0 +1,5 @@
+# Falsos positivos revisados. Formato: commit:archivo:regla:línea.
+# RegistroPeticionesHttpTest usa valores inventados (SECRETO y TOKEN) para comprobar
+# que el registro de peticiones nunca los escribe en el log. No son credenciales reales.
+9245b650d2d39b02d102ff1b01b1e7db5416833a:src/test/java/com/marketplace/auth_service/configuration/RegistroPeticionesHttpTest.java:generic-api-key:58
+9245b650d2d39b02d102ff1b01b1e7db5416833a:src/test/java/com/marketplace/auth_service/configuration/RegistroPeticionesHttpTest.java:generic-api-key:59

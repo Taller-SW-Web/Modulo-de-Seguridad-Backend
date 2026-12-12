@@ -127,6 +127,16 @@ class AltaPersonalHttpTest {
     }
 
     @Test
+    void reemisionRespondeComoUnAltaConLaMismaCuenta() throws Exception {
+        when(alta.crear(any(), any(), any())).thenReturn(new ResultadoAltaPersonal.Reemitida(NUEVA));
+        http.perform(alta("{\"correo\":\"gina@ejemplo.com\",\"nombres\":\"Gina\",\"apellidos\":\"Gestora\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/v1/usuarios/" + NUEVA))
+                .andExpect(jsonPath("$.id").value(NUEVA.toString()))
+                .andExpect(jsonPath("$.estado").value("PENDIENTE_VERIFICACION"));
+    }
+
+    @Test
     void correoYaRegistradoEs409() throws Exception {
         when(alta.crear(any(), any(), any())).thenReturn(ResultadoAltaPersonal.Rechazo.CORREO_NO_DISPONIBLE);
         http.perform(alta("{\"correo\":\"gina@ejemplo.com\",\"nombres\":\"Gina\",\"apellidos\":\"Gestora\"}"))
