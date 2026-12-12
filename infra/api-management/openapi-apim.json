@@ -106,6 +106,25 @@
             }
           }
         ]
+      },
+      "post": {
+        "operationId": "agregarDireccion",
+        "summary": "Registra una dirección de entrega",
+        "responses": {
+          "200": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/roles": {
@@ -189,6 +208,50 @@
       "get": {
         "operationId": "obtenerPerfilPropio",
         "summary": "Datos del usuario del token actual",
+        "responses": {
+          "200": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        }
+      }
+    },
+    "/password/politica": {
+      "get": {
+        "operationId": "consultarPoliticaPassword",
+        "summary": "Reglas vigentes de robustez de contraseña",
+        "responses": {
+          "200": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        }
+      }
+    },
+    "/auth/registro": {
+      "post": {
+        "operationId": "registrarCliente",
+        "summary": "Autorregistro de un cliente",
+        "responses": {
+          "200": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        }
+      }
+    },
+    "/password/recuperar": {
+      "post": {
+        "operationId": "solicitarRecuperacion",
+        "summary": "Solicita el enlace de recuperación",
+        "responses": {
+          "200": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        }
+      }
+    },
+    "/password/restablecer": {
+      "post": {
+        "operationId": "restablecerPassword",
+        "summary": "Fija una contraseña nueva con el token del enlace",
         "responses": {
           "200": {
             "description": "Respuesta del backend de G7, sin modificar"

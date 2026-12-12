@@ -1,0 +1,18 @@
+// titulo: Latencia: pasarela frente a backend
+// descripcion: Por operación: tiempo total que ve el módulo y tiempo del backend en Render. La diferencia es lo que añade la pasarela.
+// grafico: table
+let peticiones = requests
+    | where timestamp > ago(7d)
+    | project operation_Id, Operacion = tostring(customDimensions['Operation Name']), total = duration;
+let backend = dependencies
+    | where timestamp > ago(7d)
+    | summarize backend = sum(duration) by operation_Id;
+peticiones
+| join kind = inner backend on operation_Id
+| summarize Llamadas = count(),
+    ['Total p50 (ms)'] = round(percentile(total, 50), 0),
+    ['Total p95 (ms)'] = round(percentile(total, 95), 0),
+    ['Backend p50 (ms)'] = round(percentile(backend, 50), 0),
+    ['Pasarela p50 (ms)'] = round(percentile(total - backend, 50), 0)
+    by Operacion
+| order by Llamadas desc
