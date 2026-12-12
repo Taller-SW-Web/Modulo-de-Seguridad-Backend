@@ -97,7 +97,9 @@ ON CONFLICT (client_id, scope) DO NOTHING;
 --   ('modulo-marketplace', 'ventas:pedidos:anular'),
 --   ('modulo-retail',      'ventas:pedidos:anular'),
 
--- En espera de G5: ventas:pedidos:evidencia-cupon:leer para promotions-svc (#107).
+-- ventas:pedidos:evidencia-cupon:leer ya está concedido a promotions-svc en la base desplegada
+-- (Render), fuera de este archivo. Queda pendiente validar la llamada de G6 a G5; el
+-- seguimiento está en docs #107.
 --
 -- No se conceden a ningún canal: postventa:devoluciones:escribir y postventa:reclamos:escribir.
 -- G5 eligió el token del cliente para devoluciones, reclamos y evidencias (G5 #67, opción A,

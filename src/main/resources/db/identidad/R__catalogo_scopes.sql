@@ -25,7 +25,8 @@
 -- 22-nov-2026 (#107): se añaden cupones:consumir, cupones:restaurar,
 -- cupones:operaciones:leer e inventario:reservas:estado:leer, que define G6 en su
 -- propuesta de operaciones de cupones H5. Con ellos (y los dos de incidencias de Retail, #101) el archivo tiene 37 scopes.
--- ventas:pedidos:evidencia-cupon:leer NO entra: falta la aprobación de G5, dueño de api-ventas.
+-- ventas:pedidos:evidencia-cupon:leer no está en este archivo: se registró en la base desplegada
+-- y ya está asignado a promotions-svc en Render. La validación de la llamada de G6 a G5 sigue en docs #107.
 -- Ya estaban en la base desplegada desde el 23-nov (David los aplicó a mano). Desde el panel,
 -- GET /api/v2/scopes lista el catálogo y POST /api/v2/scopes registra un scope nuevo (backend
 -- #102); este archivo sigue siendo la referencia versionada del catálogo.
