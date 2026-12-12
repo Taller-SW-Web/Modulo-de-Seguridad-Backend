@@ -87,6 +87,28 @@
         }
       }
     },
+    "/usuarios/clientes": {
+      "post": {
+        "operationId": "registrarClienteRetail",
+        "summary": "Alta asistida de un cliente desde la tienda (Retail)",
+        "responses": {
+          "201": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        }
+      }
+    },
+    "/usuarios/busqueda-documento": {
+      "post": {
+        "operationId": "buscarClientePorDocumento",
+        "summary": "Busca un cliente por su documento (Retail)",
+        "responses": {
+          "200": {
+            "description": "Respuesta del backend de G7, sin modificar"
+          }
+        }
+      }
+    },
     "/usuarios/{id}/direcciones": {
       "get": {
         "operationId": "obtenerDireccionesUsuario",
