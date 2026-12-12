@@ -53,9 +53,11 @@ registrarla.
 ## Fase 2 — Consumidor activo
 
 G1 conectó su consumidor a las 18:41 (Lima). Sobre la misma cuenta de prueba se
-publicaron tres eventos; como el consumidor aún no estaba conectado cuando se
-generaron, quedaron en la cola de descarte y G1 los recuperó manualmente, una fila
-cada uno.
+publicaron tres eventos. El consumidor de G1 los rechazó por el formato de `fecha`:
+su parser esperaba exactamente tres decimales y G7 emite la precisión del instante
+(seis o nueve). RabbitMQ registró `x-death.reason=rejected` y los movió a la cola de
+descarte; G1 los recuperó manualmente, una fila cada uno, y corrigió su parser
+(G1 #409, `769e3b7`).
 
 | Evento | `eventoId` | Hora Lima | Recuperado por G1 |
 |---|---|---|---|
@@ -93,9 +95,13 @@ ignorarlos.
 - **Deduplicación.** El sobre incluye `eventoId` y el publicador lo envía también como
   `messageId`, que es la base para descartar repetidos, pero no se probó un reenvío
   deliberado del mismo mensaje.
-- **Reintentos y DLQ controlados.** Los tres eventos de la fase 2 pasaron por la cola
-  de descarte y G1 los recuperó, lo que confirma que el descarte funciona en la
-  práctica; no se hizo una prueba controlada de reintentos ni del límite de entregas.
+- **Reintentos y DLQ controlados.** El descarte de los tres eventos se activó por
+  rechazo del consumidor (formato de `fecha`), no por falta de consumidor; G1 ya
+  corrigió su parser. Quedan pendientes la redelivery del mismo `eventoId` y una
+  prueba controlada de reintentos/DLQ.
+- **Formato de `fecha` en G7.** El catálogo pide milisegundos; G7 emite la precisión
+  del instante. G1 lo tolera tras su corrección, pero alinear el emisor a tres
+  decimales queda pendiente.
 
 ## Versiones
 
